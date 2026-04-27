@@ -7,8 +7,10 @@ const {
   createTrip,
   updateTrip,
   deleteTrip,
-  addCustomPlaceToDay,
-  removePlaceFromDay,
+  addExistingPlaceToTrip,
+  addCustomPlaceToTrip,
+  removePlaceFromTrip,
+  reorderTripPlaces,
 } = require("../controllers/tripController");
 
 const { protect } = require("../middleware/authMiddleware");
@@ -20,12 +22,10 @@ router.get("/:tripId", protect, getTripById);
 router.put("/:tripId", protect, updateTrip);
 router.delete("/:tripId", protect, deleteTrip);
 
-router.post("/:tripId/days/:dayId/custom-place", protect, addCustomPlaceToDay);
-
-router.delete(
-  "/:tripId/days/:dayId/places/:placeId",
-  protect,
-  removePlaceFromDay
-);
+router.post("/:tripId/add-place", protect, addExistingPlaceToTrip);
+router.post("/:tripId/custom-place", protect, addCustomPlaceToTrip);
+router.delete("/:tripId/remove-place", protect, removePlaceFromTrip);
+router.put("/:tripId/reorder", protect, reorderTripPlaces);
+router.put("/:tripId/optimize-day", protect, optimizeTripDayRoute);
 
 module.exports = router;

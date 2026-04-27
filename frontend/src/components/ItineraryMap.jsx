@@ -47,6 +47,20 @@ function FitBounds({ places }) {
   return null;
 }
 
+function ResizeMap() {
+  const map = useMap();
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      map.invalidateSize();
+    }, 300);
+
+    return () => clearTimeout(timer);
+  }, [map]);
+
+  return null;
+}
+
 function Routing({ places }) {
   const map = useMap();
 
@@ -86,16 +100,14 @@ function Routing({ places }) {
 
       try {
         routingControl.getPlan()?.setWaypoints([]);
-      } catch (error) {
-        console.warn("Failed to clear routing waypoints:", error);
+      } catch {
+        // ignore cleanup issue
       }
 
       try {
-        if (map && map.removeControl) {
-          map.removeControl(routingControl);
-        }
-      } catch (error) {
-        console.warn("Routing cleanup skipped:", error);
+        map.removeControl(routingControl);
+      } catch {
+        // ignore cleanup issue
       }
     };
   }, [places, map]);
@@ -103,19 +115,19 @@ function Routing({ places }) {
   return null;
 }
 
-const createNumberedIcon = (number, isFirst = false) =>
+const createNumberedIcon = (number, color = "#0f766e") =>
   L.divIcon({
     html: `
       <div style="
-        background:${isFirst ? "#dc2626" : "#0f766e"};
+        background:${color};
         color:white;
-        width:32px;
-        height:32px;
+        width:34px;
+        height:34px;
         border-radius:9999px;
         display:flex;
         align-items:center;
         justify-content:center;
-        font-weight:700;
+        font-weight:800;
         border:3px solid white;
         box-shadow:0 3px 8px rgba(0,0,0,0.28);
         font-size:14px;
@@ -124,8 +136,8 @@ const createNumberedIcon = (number, isFirst = false) =>
       </div>
     `,
     className: "",
-    iconSize: [32, 32],
-    iconAnchor: [16, 16],
+    iconSize: [34, 34],
+    iconAnchor: [17, 17],
   });
 
 function ItineraryMap({ places = [] }) {
@@ -184,6 +196,7 @@ function ItineraryMap({ places = [] }) {
           url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
         />
 
+        <ResizeMap />
         <FitBounds places={validPlaces} />
 
         {validPlaces.map((place, index) => (
@@ -193,14 +206,29 @@ function ItineraryMap({ places = [] }) {
               Number(place.coordinates.lat),
               Number(place.coordinates.lng),
             ]}
-            icon={createNumberedIcon(index + 1, index === 0)}
+            icon={createNumberedIcon(place.stopNumber || index + 1, place.dayColor || "#0f766e")}
           >
             <Popup>
-              <div>
-                <h3 className="font-semibold">{place.name}</h3>
-                <p>Stop {index + 1}</p>
-                <p>{place.state}</p>
-                <p>{place.locationName}</p>
+              <div className="min-w-[190px]">
+                <p className="text-xs font-semibold text-slate-500">
+                  Stop {place.dayLabel ? `${place.dayLabel} • Stop ${place.stopNumber || index +1}` : `Stop ${index + 1}`}
+                </p>
+
+                <h3 className="font-bold text-slate-900">{place.name}</h3>
+
+                {place.locationName && (
+                  <p className="mt-1 text-sm text-slate-600">
+                    {place.locationName}
+                  </p>
+                )}
+
+                {place.description &&
+                  place.description !== "User added custom place" &&
+                  place.description !== "Custom place" && (
+                    <p className="mt-2 text-sm text-slate-500">
+                      {place.description}
+                    </p>
+                )}
               </div>
             </Popup>
           </Marker>

@@ -2,9 +2,14 @@ const mongoose = require("mongoose");
 
 const tripDaySchema = new mongoose.Schema(
   {
+    label: {
+      type: String,
+      default: "Day",
+    },
+
     date: {
       type: Date,
-      required: true,
+      default: null,
     },
 
     color: {
@@ -26,7 +31,7 @@ const tripDaySchema = new mongoose.Schema(
 
 const tripSchema = new mongoose.Schema(
   {
-    user: {
+    owner: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",
       required: true,
@@ -46,15 +51,29 @@ const tripSchema = new mongoose.Schema(
 
     startDate: {
       type: Date,
-      required: true,
+      default: null,
     },
 
     endDate: {
       type: Date,
-      required: true,
+      default: null,
     },
 
     days: [tripDaySchema],
+
+    unscheduledPlaces: [
+      {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "Place",
+      },
+    ],
+
+    collaborators: [
+      {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "User",
+      },
+    ],
   },
   {
     timestamps: true,

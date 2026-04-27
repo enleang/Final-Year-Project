@@ -70,17 +70,19 @@ function Trips() {
       return;
     }
 
-    if (!form.title || !form.startDate || !form.endDate) {
-      setMessage("Please enter trip name, start date and end date.");
-      return;
+    if (!form.title) {
+    setMessage("Please enter trip name.");
+    return;
     }
 
+    if (form.startDate && form.endDate) {
     const start = new Date(form.startDate);
     const end = new Date(form.endDate);
 
     if (start > end) {
-      setMessage("End date cannot be earlier than start date.");
-      return;
+        setMessage("End date cannot be earlier than start date.");
+        return;
+    }
     }
 
     try {
