@@ -1,6 +1,7 @@
 const axios = require("axios");
 const Trip = require("../models/Trip");
 const Place = require("../models/Place");
+const User = require("../models/User");
 const { nearestNeighborRoute } = require("../utils/routeOptimizer");
 
 const dayColors = [
@@ -62,16 +63,29 @@ const populateTrip = async (tripId) => {
     .populate("collaborators", "name email");
 };
 
+const getIdString = (value) => {
+  if (!value) return "";
+  if (value._id) return value._id.toString();
+  return value.toString();
+};
+
 const userCanAccessTrip = (trip, userId) => {
   if (!trip) return false;
 
-  const isOwner = trip.owner.toString() === userId.toString();
+  const currentUserId = userId.toString();
+
+  const isOwner = getIdString(trip.owner) === currentUserId;
 
   const isCollaborator = trip.collaborators.some(
-    (id) => id.toString() === userId.toString()
+    (collaborator) => getIdString(collaborator) === currentUserId
   );
 
   return isOwner || isCollaborator;
+};
+
+const userIsTripOwner = (trip, userId) => {
+  if (!trip) return false;
+  return getIdString(trip.owner) === userId.toString();
 };
 
 const getMyTrips = async (req, res) => {
@@ -580,10 +594,173 @@ const reorderTripPlaces = async (req, res) => {
   }
 };
 
+const inviteCollaborator = async (req, res) => {
+  try {
+    const { tripId } = req.params;
+    const { email } = req.body;
+
+    if (!email || !email.trim()) {
+      return res.status(400).json({
+        message: "Friend email is required",
+      });
+    }
+
+    const trip = await Trip.findById(tripId);
+
+    if (!trip) {
+      return res.status(404).json({
+        message: "Trip not found",
+      });
+    }
+
+    if (!userIsTripOwner(trip, req.user._id)) {
+      return res.status(403).json({
+        message: "Only the trip owner can invite collaborators",
+      });
+    }
+
+    const invitedUser = await User.findOne({
+      email: email.trim().toLowerCase(),
+    });
+
+    if (!invitedUser) {
+      return res.status(404).json({
+        message: "This email is not registered on the website",
+      });
+    }
+
+    if (invitedUser._id.toString() === req.user._id.toString()) {
+      return res.status(400).json({
+        message: "You cannot invite yourself",
+      });
+    }
+
+    const alreadyCollaborator = trip.collaborators.some(
+      (collaboratorId) =>
+        collaboratorId.toString() === invitedUser._id.toString()
+    );
+
+    if (alreadyCollaborator) {
+      return res.status(400).json({
+        message: "This user is already a collaborator",
+      });
+    }
+
+    trip.collaborators.push(invitedUser._id);
+    await trip.save();
+
+    const updatedTrip = await populateTrip(trip._id);
+
+    res.status(200).json({
+      message: "Collaborator invited successfully",
+      trip: updatedTrip,
+    });
+  } catch (error) {
+    res.status(500).json({
+      message: "Failed to invite collaborator",
+      error: error.message,
+    });
+  }
+};
+
+const removeCollaborator = async (req, res) => {
+  try {
+    const { tripId, userId } = req.params;
+
+    const trip = await Trip.findById(tripId);
+
+    if (!trip) {
+      return res.status(404).json({
+        message: "Trip not found",
+      });
+    }
+
+    if (!userIsTripOwner(trip, req.user._id)) {
+      return res.status(403).json({
+        message: "Only the trip owner can remove collaborators",
+      });
+    }
+
+    trip.collaborators = trip.collaborators.filter(
+      (collaboratorId) => collaboratorId.toString() !== userId
+    );
+
+    await trip.save();
+
+    const updatedTrip = await populateTrip(trip._id);
+
+    res.status(200).json({
+      message: "Collaborator removed successfully",
+      trip: updatedTrip,
+    });
+  } catch (error) {
+    res.status(500).json({
+      message: "Failed to remove collaborator",
+      error: error.message,
+    });
+  }
+};
+
+const getDistanceKm = (placeA, placeB) => {
+  const lat1 = Number(placeA.coordinates?.lat);
+  const lng1 = Number(placeA.coordinates?.lng);
+  const lat2 = Number(placeB.coordinates?.lat);
+  const lng2 = Number(placeB.coordinates?.lng);
+
+  const R = 6371;
+
+  const dLat = ((lat2 - lat1) * Math.PI) / 180;
+  const dLng = ((lng2 - lng1) * Math.PI) / 180;
+
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos((lat1 * Math.PI) / 180) *
+      Math.cos((lat2 * Math.PI) / 180) *
+      Math.sin(dLng / 2) *
+      Math.sin(dLng / 2);
+
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+
+  return R * c;
+};
+
+const optimizePlacesNearestNeighbor = (places) => {
+  if (!places || places.length <= 2) return places;
+
+  const remaining = [...places];
+  const optimized = [remaining.shift()];
+
+  while (remaining.length > 0) {
+    const current = optimized[optimized.length - 1];
+
+    let nearestIndex = 0;
+    let nearestDistance = Infinity;
+
+    remaining.forEach((place, index) => {
+      const distance = getDistanceKm(current, place);
+
+      if (distance < nearestDistance) {
+        nearestDistance = distance;
+        nearestIndex = index;
+      }
+    });
+
+    optimized.push(remaining.splice(nearestIndex, 1)[0]);
+  }
+
+  return optimized;
+};
+
 const optimizeTripDayRoute = async (req, res) => {
   try {
     const { tripId } = req.params;
     const { dayId } = req.body;
+
+    if (!dayId) {
+      return res.status(400).json({
+        message: "dayId is required",
+      });
+    }
 
     const trip = await Trip.findById(tripId).populate({
       path: "days.places",
@@ -610,7 +787,17 @@ const optimizeTripDayRoute = async (req, res) => {
       });
     }
 
-    const optimizedPlaces = nearestNeighborRoute(day.places);
+    const validPlaces = day.places.filter((place) =>
+      isValidCoordinate(place.coordinates?.lat, place.coordinates?.lng)
+    );
+
+    if (validPlaces.length < 2) {
+      return res.status(400).json({
+        message: "At least 2 places with valid coordinates are required.",
+      });
+    }
+
+    const optimizedPlaces = optimizePlacesNearestNeighbor(validPlaces);
 
     day.places = optimizedPlaces.map((place) => place._id);
 
@@ -641,4 +828,6 @@ module.exports = {
   removePlaceFromTrip,
   reorderTripPlaces,
   optimizeTripDayRoute,
+  inviteCollaborator,
+  removeCollaborator,
 };
