@@ -55,6 +55,7 @@ const buildTripDays = (startDate, endDate) => {
 
 const populateTrip = async (tripId) => {
   return Trip.findById(tripId)
+  .populate("owner","name email")
     .populate("unscheduledPlaces")
     .populate({
       path: "days.places",
@@ -69,6 +70,11 @@ const getIdString = (value) => {
   return value.toString();
 };
 
+const userIsTripOwner = (trip, userId) => {
+  if (!trip) return false;
+  return getIdString(trip.owner) === userId.toString();
+};
+
 const userCanAccessTrip = (trip, userId) => {
   if (!trip) return false;
 
@@ -81,11 +87,6 @@ const userCanAccessTrip = (trip, userId) => {
   );
 
   return isOwner || isCollaborator;
-};
-
-const userIsTripOwner = (trip, userId) => {
-  if (!trip) return false;
-  return getIdString(trip.owner) === userId.toString();
 };
 
 const getMyTrips = async (req, res) => {
@@ -112,6 +113,7 @@ const getMyTrips = async (req, res) => {
 const getTripById = async (req, res) => {
   try {
     const trip = await Trip.findById(req.params.tripId)
+      .populate("owner","name email")
       .populate("unscheduledPlaces")
       .populate({
         path: "days.places",
@@ -615,7 +617,7 @@ const inviteCollaborator = async (req, res) => {
 
     if (!userIsTripOwner(trip, req.user._id)) {
       return res.status(403).json({
-        message: "Only the trip owner can invite collaborators",
+        message: "Only the trip owner can invite tripmates",
       });
     }
 
@@ -635,14 +637,13 @@ const inviteCollaborator = async (req, res) => {
       });
     }
 
-    const alreadyCollaborator = trip.collaborators.some(
-      (collaboratorId) =>
-        collaboratorId.toString() === invitedUser._id.toString()
+    const alreadyInvited = trip.collaborators.some(
+      (userId) => userId.toString() === invitedUser._id.toString()
     );
 
-    if (alreadyCollaborator) {
+    if (alreadyInvited) {
       return res.status(400).json({
-        message: "This user is already a collaborator",
+        message: "This user is already a tripmate",
       });
     }
 
@@ -652,12 +653,12 @@ const inviteCollaborator = async (req, res) => {
     const updatedTrip = await populateTrip(trip._id);
 
     res.status(200).json({
-      message: "Collaborator invited successfully",
+      message: "Tripmate invited successfully",
       trip: updatedTrip,
     });
   } catch (error) {
     res.status(500).json({
-      message: "Failed to invite collaborator",
+      message: "Failed to invite tripmate",
       error: error.message,
     });
   }

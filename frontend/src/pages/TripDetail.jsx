@@ -14,8 +14,11 @@ import {
   arrayMove,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
+
 import api from "../services/api";
 import ItineraryMap from "../components/ItineraryMap";
+import TripHeroCard from "../components/TripHeroCard";
+import InviteTripmatesModal from "../components/InviteTripmatesModal";
 
 const emptyCustomPlace = {
   name: "",
@@ -108,14 +111,7 @@ function TripDetail() {
   const [message, setMessage] = useState("");
   const [loading, setLoading] = useState(true);
   const [showMap, setShowMap] = useState(true);
-
-  const [editingTrip, setEditingTrip] = useState(false);
-  const [editForm, setEditForm] = useState({
-    title: "",
-    destination: "",
-    startDate: "",
-    endDate: "",
-  });
+  const [showInviteModal, setShowInviteModal] = useState(false);
 
   const [customForms, setCustomForms] = useState({});
   const [addressResults, setAddressResults] = useState({});
@@ -123,13 +119,16 @@ function TripDetail() {
   const [searchingSectionId, setSearchingSectionId] = useState("");
   const [addingSectionId, setAddingSectionId] = useState("");
 
-  const [inviteEmail, setInviteEmail] = useState("");
-  const [inviting, setInviting] = useState(false);
-
   const token = localStorage.getItem("token");
-  const sensors = useSensors(useSensor(PointerSensor));
+  const currentUser = JSON.parse(localStorage.getItem("user") || "null");
 
+  const sensors = useSensors(useSensor(PointerSensor));
   const tripDays = trip?.days || [];
+
+  const currentUserId = currentUser?._id || currentUser?.id;
+
+  const isOwner =
+    trip?.owner?._id === currentUserId || trip?.owner === currentUserId;
 
   const allPlaces = useMemo(() => {
     if (!trip) return [];
@@ -154,6 +153,23 @@ function TripDetail() {
     return [...unscheduled, ...dayPlaces];
   }, [trip]);
 
+  const routeGroups = useMemo(() => {
+    if (!trip) return [];
+
+    return (trip.days || [])
+      .filter((day) => (day.places || []).length >= 2)
+      .map((day, dayIndex) => ({
+        label: `Day ${dayIndex + 1}`,
+        color: day.color,
+        places: day.places.map((place, placeIndex) => ({
+          ...place,
+          dayColor: day.color,
+          stopNumber: placeIndex + 1,
+          dayLabel: `Day ${dayIndex + 1}`,
+        })),
+      }));
+  }, [trip]);
+
   useEffect(() => {
     const fetchTrip = async () => {
       if (!token) {
@@ -171,16 +187,7 @@ function TripDetail() {
           },
         });
 
-        const fetchedTrip = res.data;
-
-        setTrip(fetchedTrip);
-
-        setEditForm({
-          title: fetchedTrip.title || "",
-          destination: fetchedTrip.destination || "",
-          startDate: fetchedTrip.startDate?.slice(0, 10) || "",
-          endDate: fetchedTrip.endDate?.slice(0, 10) || "",
-        });
+        setTrip(res.data);
       } catch (error) {
         setMessage(error.response?.data?.message || "Failed to load trip.");
       } finally {
@@ -398,78 +405,78 @@ function TripDetail() {
     }
   };
 
-  const handleUpdateTrip = async (e) => {
-    e.preventDefault();
-
-    if (!editForm.title) {
-      setMessage("Trip title is required.");
-      return;
-    }
-
+  const handleOptimizeDay = async (dayId) => {
     try {
-      const res = await api.put(`/trips/${tripId}`, editForm, {
+      const res = await api.put(
+        `/trips/${tripId}/optimize-day`,
+        { dayId },
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        }
+      );
+
+      setTrip(res.data.trip);
+      setMessage("Route optimized for this day.");
+    } catch (error) {
+      setMessage(error.response?.data?.message || "Failed to optimize route.");
+    }
+  };
+
+  const handleSaveTripDetails = async (payload) => {
+    try {
+      const res = await api.put(`/trips/${tripId}`, payload, {
         headers: {
           Authorization: `Bearer ${token}`,
         },
       });
 
       setTrip(res.data.trip);
-      setEditingTrip(false);
       setMessage("Trip updated.");
     } catch (error) {
       setMessage(error.response?.data?.message || "Failed to update trip.");
     }
   };
 
-  const handleInviteCollaborator = async (e) => {
-  e.preventDefault();
+  const handleInviteTripmate = async (email) => {
+    try {
+      const res = await api.post(
+        `/trips/${tripId}/invite`,
+        { email },
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        }
+      );
 
-  if (!inviteEmail.trim()) {
-    setMessage("Please enter your friend's email.");
-    return;
-  }
+      setTrip(res.data.trip);
+      setMessage("Friend invited successfully.");
+    } catch (error) {
+      setMessage(error.response?.data?.message || "Failed to invite friend.");
+    }
+  };
 
-  try {
-    setInviting(true);
+  const handleRemoveTripmate = async (userId) => {
+    try {
+      const res = await api.delete(
+        `/trips/${tripId}/collaborators/${userId}`,
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        }
+      );
 
-    const res = await api.post(
-      `/trips/${tripId}/invite`,
-      {
-        email: inviteEmail.trim(),
-      },
-      {
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
-      }
-    );
-
-    setTrip(res.data.trip);
-    setInviteEmail("");
-    setMessage("Friend invited successfully.");
-  } catch (error) {
-    setMessage(error.response?.data?.message || "Failed to invite friend.");
-  } finally {
-    setInviting(false);
-  }
-};
-
-const handleRemoveCollaborator = async (userId) => {
-  try {
-    const res = await api.delete(`/trips/${tripId}/collaborators/${userId}`, {
-      headers: {
-        Authorization: `Bearer ${token}`,
-      },
-    });
-
-    setTrip(res.data.trip);
-    setMessage("Collaborator removed.");
-  } catch (error) {
-    setMessage(
-      error.response?.data?.message || "Failed to remove collaborator."
-    );
-  }
-};
+      setTrip(res.data.trip);
+      setMessage("Tripmate removed.");
+    } catch (error) {
+      setMessage(
+        error.response?.data?.message || "Failed to remove tripmate."
+      );
+    }
+  };
 
   const renderAddPlaceForm = (sectionId, dayId, color, label) => {
     const form = customForms[sectionId] || emptyCustomPlace;
@@ -575,42 +582,6 @@ const handleRemoveCollaborator = async (userId) => {
     );
   };
 
-  const handleOptimizeDay = async (dayId) => {
-  try {
-    const res = await api.put(
-      `/trips/${tripId}/optimize-day`,
-      { dayId },
-      {
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
-      }
-    );
-
-    setTrip(res.data.trip);
-    setMessage("Route optimized for this day.");
-  } catch (error) {
-    setMessage(error.response?.data?.message || "Failed to optimize route.");
-  }
-};
-
-const routeGroups = useMemo(() => {
-  if (!trip) return [];
-
-  return (trip.days || [])
-    .filter((day) => (day.places || []).length >= 2)
-    .map((day, dayIndex) => ({
-      label: `Day ${dayIndex + 1}`,
-      color: day.color,
-      places: day.places.map((place, placeIndex) => ({
-        ...place,
-        dayColor: day.color,
-        stopNumber: placeIndex + 1,
-        dayLabel: `Day ${dayIndex + 1}`,
-      })),
-    }));
-}, [trip]);
-
   if (loading) {
     return <p className="py-10 text-center">Loading trip...</p>;
   }
@@ -621,165 +592,22 @@ const routeGroups = useMemo(() => {
 
   return (
     <div className="mx-auto max-w-7xl py-8">
-      <div className="mb-6 rounded-3xl bg-gradient-to-r from-slate-900 via-teal-900 to-sky-900 p-6 text-white shadow-lg">
-        <div className="flex flex-col justify-between gap-4 md:flex-row md:items-start">
-          <div>
-            <p className="mb-2 text-sm font-semibold uppercase tracking-wide text-teal-200">
-              Multi-Day Trip
-            </p>
+      <TripHeroCard
+        trip={trip}
+        currentUser={currentUser}
+        isOwner={isOwner}
+        onSaveTrip={handleSaveTripDetails}
+        onOpenInvite={() => setShowInviteModal(true)}
+      />
 
-            <h1 className="text-4xl font-bold">{trip.title}</h1>
-
-            <p className="mt-2 text-slate-200">
-              {trip.destination}
-              {trip.startDate && trip.endDate
-                ? ` • ${formatFullDate(trip.startDate)} - ${formatFullDate(
-                    trip.endDate
-                  )}`
-                : " • Dates not set"}
-            </p>
-          </div>
-
-          <div className="flex gap-3">
-            <button
-              onClick={() => setShowMap((prev) => !prev)}
-              className="rounded-2xl bg-white/20 px-5 py-3 text-sm font-semibold text-white hover:bg-white/30"
-            >
-              {showMap ? "Hide Map" : "Show Map"}
-            </button>
-
-            <button
-              onClick={() => setEditingTrip((prev) => !prev)}
-              className="rounded-2xl bg-white px-5 py-3 text-sm font-semibold text-slate-900 hover:bg-slate-100"
-            >
-              {editingTrip ? "Cancel" : "Edit Trip"}
-            </button>
-          </div>
-        </div>
-
-        {editingTrip && (
-          <form
-            onSubmit={handleUpdateTrip}
-            className="mt-5 grid gap-3 rounded-3xl bg-white/10 p-4 backdrop-blur md:grid-cols-5"
-          >
-            <input
-              type="text"
-              value={editForm.title}
-              onChange={(e) =>
-                setEditForm((prev) => ({ ...prev, title: e.target.value }))
-              }
-              placeholder="Trip title"
-              className="rounded-2xl border border-white/20 bg-white px-4 py-3 text-sm text-slate-900 outline-none md:col-span-2"
-            />
-
-            <input
-              type="text"
-              value={editForm.destination}
-              onChange={(e) =>
-                setEditForm((prev) => ({
-                  ...prev,
-                  destination: e.target.value,
-                }))
-              }
-              placeholder="Destination"
-              className="rounded-2xl border border-white/20 bg-white px-4 py-3 text-sm text-slate-900 outline-none"
-            />
-
-            <input
-              type="date"
-              value={editForm.startDate}
-              onChange={(e) =>
-                setEditForm((prev) => ({
-                  ...prev,
-                  startDate: e.target.value,
-                }))
-              }
-              className="rounded-2xl border border-white/20 bg-white px-4 py-3 text-sm text-slate-900 outline-none"
-            />
-
-            <input
-              type="date"
-              value={editForm.endDate}
-              onChange={(e) =>
-                setEditForm((prev) => ({
-                  ...prev,
-                  endDate: e.target.value,
-                }))
-              }
-              className="rounded-2xl border border-white/20 bg-white px-4 py-3 text-sm text-slate-900 outline-none"
-            />
-
-            <button
-              type="submit"
-              className="rounded-2xl bg-teal-400 px-5 py-3 text-sm font-bold text-slate-950 hover:bg-teal-300 md:col-span-5"
-            >
-              Save Trip Details
-            </button>
-          </form>
-        )}
-      </div>
-
-        <div className="mb-6 rounded-3xl border border-slate-200 bg-white p-5 shadow-sm">
-          <div className="mb-4 flex flex-col justify-between gap-3 md:flex-row md:items-center">
-            <div>
-              <h2 className="text-xl font-bold text-slate-900">Collaborators</h2>
-              <p className="text-sm text-slate-500">
-                Invite registered users to plan this trip together.
-              </p>
-            </div>
-          </div>
-
-          <form
-            onSubmit={handleInviteCollaborator}
-            className="mb-4 grid gap-3 md:grid-cols-[1fr,auto]"
-          >
-            <input
-              type="email"
-              value={inviteEmail}
-              onChange={(e) => setInviteEmail(e.target.value)}
-              placeholder="Friend's registered email"
-              className="rounded-2xl border border-slate-300 px-4 py-3 text-sm outline-none focus:ring-2 focus:ring-teal-500"
-            />
-
-            <button
-              type="submit"
-              disabled={inviting || !inviteEmail.trim()}
-              className="rounded-2xl bg-teal-700 px-6 py-3 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
-            >
-              {inviting ? "Inviting..." : "Invite Friend"}
-            </button>
-          </form>
-
-          {trip.collaborators?.length > 0 ? (
-            <div className="flex flex-wrap gap-3">
-              {trip.collaborators.map((user) => (
-                <div
-                  key={user._id}
-                  className="flex items-center gap-3 rounded-full bg-slate-100 px-4 py-2 text-sm"
-                >
-                  <div>
-                    <span className="font-semibold text-slate-800">
-                      {user.name || user.email}
-                    </span>
-                    <span className="ml-2 text-slate-500">{user.email}</span>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => handleRemoveCollaborator(user._id)}
-                    className="rounded-full bg-red-100 px-3 py-1 text-xs font-semibold text-red-600 hover:bg-red-200"
-                  >
-                    Remove
-                  </button>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <p className="text-sm text-slate-500">
-              No collaborators invited yet.
-            </p>
-          )}
-        </div>
+      <InviteTripmatesModal
+        isOpen={showInviteModal}
+        onClose={() => setShowInviteModal(false)}
+        collaborators={trip.collaborators || []}
+        isOwner={isOwner}
+        onInvite={handleInviteTripmate}
+        onRemove={handleRemoveTripmate}
+      />
 
       {message && (
         <div className="mb-5 rounded-2xl bg-amber-100 px-4 py-3 text-sm text-amber-800">
@@ -788,14 +616,12 @@ const routeGroups = useMemo(() => {
       )}
 
       <div className="relative">
-        {/* Left Map Drawer */}
         <aside
           className={`fixed left-0 top-0 z-[9999] h-screen w-[360px] transform bg-white shadow-2xl transition-transform duration-300 ease-in-out ${
             showMap ? "translate-x-0" : "-translate-x-full"
           }`}
         >
           <div className="relative flex h-full flex-col">
-            {/* Drawer Header */}
             <div className="border-b border-slate-200 px-5 py-4">
               <h2 className="text-lg font-bold text-slate-800">Trip Map</h2>
               <p className="text-xs text-slate-500">
@@ -803,7 +629,6 @@ const routeGroups = useMemo(() => {
               </p>
             </div>
 
-            {/* Middle-right close button */}
             <button
               onClick={() => setShowMap(false)}
               className="absolute -right-4 top-1/2 z-[10000] flex h-16 w-8 -translate-y-1/2 items-center justify-center rounded-r-full bg-white text-lg font-bold text-teal-700 shadow-md ring-1 ring-slate-200 hover:bg-teal-50"
@@ -812,7 +637,6 @@ const routeGroups = useMemo(() => {
               {"<"}
             </button>
 
-            {/* Map Body */}
             <div className="flex-1 overflow-hidden p-3">
               {allPlaces.length > 0 ? (
                 <div className="h-full w-full">
@@ -834,7 +658,6 @@ const routeGroups = useMemo(() => {
           </div>
         </aside>
 
-        {/* Middle-left open button when drawer is closed */}
         {!showMap && (
           <button
             onClick={() => setShowMap(true)}
@@ -845,7 +668,6 @@ const routeGroups = useMemo(() => {
           </button>
         )}
 
-        {/* Itinerary content moves right when map opens */}
         <div
           className={`transition-all duration-300 ease-in-out ${
             showMap ? "lg:ml-[370px]" : "lg:ml-0"
