@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useParams } from "react-router-dom";
 import {
   DndContext,
@@ -45,13 +45,29 @@ const shouldShowDescription = (description) => {
   );
 };
 
-function SortableTripPlaceCard({ place, index, dayColor, onRemove }) {
+function SortableTripPlaceCard({
+  place,
+  index,
+  dayColor,
+  onRemove,
+  onSaveNote,
+}) {
   const { attributes, listeners, setNodeRef, transform, transition } =
     useSortable({ id: place._id });
+
+  const [editingNote, setEditingNote] = useState(false);
+  const [note, setNote] = useState(
+    shouldShowDescription(place.description) ? place.description : ""
+  );
 
   const style = {
     transform: CSS.Transform.toString(transform),
     transition,
+  };
+
+  const handleSaveNote = async () => {
+    await onSaveNote(place._id, note);
+    setEditingNote(false);
   };
 
   return (
@@ -61,7 +77,7 @@ function SortableTripPlaceCard({ place, index, dayColor, onRemove }) {
       className="rounded-3xl bg-slate-50 p-4"
     >
       <div className="flex items-start justify-between gap-4">
-        <div className="flex min-w-0 items-start gap-3">
+        <div className="flex min-w-0 flex-1 items-start gap-3">
           <button
             {...attributes}
             {...listeners}
@@ -78,17 +94,70 @@ function SortableTripPlaceCard({ place, index, dayColor, onRemove }) {
             {index + 1}
           </div>
 
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             <h3 className="text-lg font-bold text-slate-900">{place.name}</h3>
 
             <p className="mt-1 text-sm text-slate-500">
               {place.locationName || "No address provided"}
             </p>
 
-            {shouldShowDescription(place.description) && (
-              <p className="mt-2 line-clamp-2 text-sm text-slate-600">
-                {place.description}
-              </p>
+            {editingNote ? (
+              <div className="mt-3">
+                <textarea
+                  value={note}
+                  onChange={(e) => setNote(e.target.value)}
+                  rows="3"
+                  placeholder="Add your note for this stop..."
+                  className="w-full resize-none rounded-2xl border border-slate-300 bg-white px-4 py-3 text-sm outline-none focus:ring-2 focus:ring-teal-500"
+                />
+
+                <div className="mt-2 flex gap-2">
+                  <button
+                    type="button"
+                    onClick={handleSaveNote}
+                    className="rounded-xl bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800"
+                  >
+                    Save note
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNote(
+                        shouldShowDescription(place.description)
+                          ? place.description
+                          : ""
+                      );
+                      setEditingNote(false);
+                    }}
+                    className="rounded-xl bg-slate-200 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-300"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <>
+                {shouldShowDescription(place.description) ? (
+                  <p className="mt-2 line-clamp-2 text-sm text-slate-600">
+                    {place.description}
+                  </p>
+                ) : (
+                  <p className="mt-2 text-sm italic text-slate-400">
+                    No note yet.
+                  </p>
+                )}
+
+                {place.isCustom && (
+                  <button
+                    type="button"
+                    onClick={() => setEditingNote(true)}
+                    className="mt-2 text-sm font-semibold text-teal-700 hover:text-teal-900"
+                  >
+                    Edit note
+                  </button>
+                )}
+              </>
             )}
           </div>
         </div>
@@ -121,6 +190,8 @@ function TripDetail() {
 
   const token = localStorage.getItem("token");
   const currentUser = JSON.parse(localStorage.getItem("user") || "null");
+
+  const searchTimersRef = useRef({});
 
   const sensors = useSensors(useSensor(PointerSensor));
   const tripDays = trip?.days || [];
@@ -159,6 +230,7 @@ function TripDetail() {
     return (trip.days || [])
       .filter((day) => (day.places || []).length >= 2)
       .map((day, dayIndex) => ({
+        id: day._id,
         label: `Day ${dayIndex + 1}`,
         color: day.color,
         places: day.places.map((place, placeIndex) => ({
@@ -169,6 +241,8 @@ function TripDetail() {
         })),
       }));
   }, [trip]);
+
+  const [routeSummaries, setRouteSummaries] = useState({});
 
   useEffect(() => {
     const fetchTrip = async () => {
@@ -208,13 +282,17 @@ function TripDetail() {
     }));
   };
 
-  const handleAddressSearch = async (sectionId, value) => {
+  const handleAddressSearch = (sectionId, value) => {
     updateCustomForm(sectionId, "address", value);
 
     setSelectedAddresses((prev) => ({
       ...prev,
       [sectionId]: null,
     }));
+
+    if (searchTimersRef.current[sectionId]) {
+      clearTimeout(searchTimersRef.current[sectionId]);
+    }
 
     if (value.trim().length < 3) {
       setAddressResults((prev) => ({
@@ -224,25 +302,36 @@ function TripDetail() {
       return;
     }
 
-    try {
-      setSearchingSectionId(sectionId);
+    searchTimersRef.current[sectionId] = setTimeout(async () => {
+      try {
+        setSearchingSectionId(sectionId);
 
-      const res = await api.get(
-        `/geocode/search?address=${encodeURIComponent(value)}`
-      );
+        const res = await api.get(
+          `/geocode/search?address=${encodeURIComponent(value.trim())}`
+        );
 
-      setAddressResults((prev) => ({
-        ...prev,
-        [sectionId]: res.data.results || [],
-      }));
-    } catch {
-      setAddressResults((prev) => ({
-        ...prev,
-        [sectionId]: [],
-      }));
-    } finally {
-      setSearchingSectionId("");
-    }
+        setAddressResults((prev) => ({
+          ...prev,
+          [sectionId]: res.data.results || [],
+        }));
+
+        if (res.data.message) {
+          setMessage(res.data.message);
+        }
+      } catch (error) {
+        setAddressResults((prev) => ({
+          ...prev,
+          [sectionId]: [],
+        }));
+
+        setMessage(
+          error.response?.data?.message ||
+            "Address search is temporarily unavailable."
+        );
+      } finally {
+        setSearchingSectionId("");
+      }
+    }, 700);
   };
 
   const handleSelectAddress = (sectionId, result) => {
@@ -336,6 +425,28 @@ function TripDetail() {
       setMessage(error.response?.data?.message || "Failed to add place.");
     } finally {
       setAddingSectionId("");
+    }
+  };
+
+  const handleSavePlaceNote = async (placeId, note) => {
+    try {
+      const res = await api.put(
+        `/trips/${tripId}/place-note`,
+        {
+          placeId,
+          note,
+        },
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        }
+      );
+
+      setTrip(res.data.trip);
+      setMessage("Note updated.");
+    } catch (error) {
+      setMessage(error.response?.data?.message || "Failed to update note.");
     }
   };
 
@@ -640,7 +751,11 @@ function TripDetail() {
             <div className="flex-1 overflow-hidden p-3">
               {allPlaces.length > 0 ? (
                 <div className="h-full w-full">
-                  <ItineraryMap places={allPlaces} routeGroups={routeGroups} />
+                  <ItineraryMap
+                    places={allPlaces}
+                    routeGroups={routeGroups}
+                    onRouteSummariesChange={setRouteSummaries}
+                  />
                 </div>
               ) : (
                 <div className="flex h-full items-center justify-center rounded-3xl bg-slate-50 p-10 text-center">
@@ -686,7 +801,7 @@ function TripDetail() {
                   </div>
 
                   <span className="rounded-full bg-white/20 px-4 py-2 text-sm font-semibold">
-                    {trip.unscheduledPlaces.length} place(s)
+                    {trip.unscheduledPlaces.length} stop(s)
                   </span>
                 </div>
               </section>
@@ -725,7 +840,7 @@ function TripDetail() {
                       </h2>
                     </div>
 
-                    <div className="flex items-center gap-3">
+                    <div className="flex flex-wrap items-center gap-3">
                       <button
                         type="button"
                         disabled={dayPlaces.length < 2}
@@ -735,8 +850,15 @@ function TripDetail() {
                         Optimize route
                       </button>
 
+                      {routeSummaries[day._id] && (
+                        <span className="rounded-full bg-white/20 px-4 py-2 text-sm font-semibold">
+                          {routeSummaries[day._id].durationText} ·{" "}
+                          {routeSummaries[day._id].distanceText}
+                        </span>
+                      )}
+
                       <span className="rounded-full bg-white/20 px-4 py-2 text-sm font-semibold">
-                        {dayPlaces.length} place(s)
+                        {dayPlaces.length} stop(s)
                       </span>
                     </div>
                   </div>
@@ -772,6 +894,7 @@ function TripDetail() {
                                 onRemove={(placeId) =>
                                   handleRemovePlace(placeId, day._id)
                                 }
+                                onSaveNote={handleSavePlaceNote}
                               />
                             ))}
                           </div>

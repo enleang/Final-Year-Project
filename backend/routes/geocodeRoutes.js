@@ -5,11 +5,11 @@ const router = express.Router();
 
 router.get("/search", async (req, res) => {
   try {
-    const { address } = req.query;
+    const address = req.query.address?.trim();
 
-    if (!address || address.trim().length < 3) {
-      return res.status(400).json({
-        message: "Address must be at least 3 characters long",
+    if (!address || address.length < 3) {
+      return res.status(200).json({
+        results: [],
       });
     }
 
@@ -17,24 +17,26 @@ router.get("/search", async (req, res) => {
       "https://nominatim.openstreetmap.org/search",
       {
         params: {
-          q: address,
+          q: `${address}, Malaysia`,
           format: "json",
           addressdetails: 1,
           limit: 5,
-          countrycodes: "my",
         },
         headers: {
-          "User-Agent": "MalaysiaTourismFYP/1.0",
+          "User-Agent": "MalaysiaTourismFYP/1.0 (student-project)",
+          "Accept-Language": "en",
         },
+        timeout: 10000,
       }
     );
 
-    const results = geoRes.data.map((item) => ({
+    const results = (geoRes.data || []).map((item) => ({
       placeId: item.place_id,
       name:
         item.name ||
         item.address?.tourism ||
         item.address?.attraction ||
+        item.address?.amenity ||
         item.address?.road ||
         item.display_name?.split(",")[0],
       displayName: item.display_name,
@@ -46,9 +48,13 @@ router.get("/search", async (req, res) => {
 
     res.status(200).json({ results });
   } catch (error) {
-    res.status(500).json({
-      message: "Failed to search address",
-      error: error.message,
+    console.error("Geocode search error:", error.response?.data || error.message);
+
+    // Do not crash frontend autocomplete.
+    // Return empty results instead of 500.
+    res.status(200).json({
+      results: [],
+      message: "Address search temporarily unavailable.",
     });
   }
 });

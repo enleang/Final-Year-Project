@@ -1,7 +1,7 @@
 import { Routes, Route } from "react-router-dom";
 import Navbar from "./components/Navbar";
 
-import Home from "./pages/Home";
+import Explore from "./pages/Explore";
 import Login from "./pages/Login";
 import Register from "./pages/Register";
 import Itinerary from "./pages/Itinerary";
@@ -18,19 +18,28 @@ function App() {
 
       <main className="max-w-7xl mx-auto px-4 py-6">
         <Routes>
-          <Route path="/" element={<Home />} />
+          {/* Home page */}
+          <Route path="/" element={<Explore />} />
 
+          {/* Auth */}
           <Route path="/login" element={<Login />} />
           <Route path="/register" element={<Register />} />
 
+          {/* Old itinerary page */}
           <Route path="/itinerary" element={<Itinerary />} />
 
+          {/* New trips system */}
           <Route path="/trips" element={<Trips />} />
           <Route path="/trips/:tripId" element={<TripDetail />} />
 
+          {/* Places */}
           <Route path="/places/:id" element={<PlaceDetail />} />
-          <Route path="/states/:state" element={<StateDetail />} />
 
+          {/* State detail routes */}
+          <Route path="/states/:state" element={<StateDetail />} />
+          <Route path="/explore/:state" element={<StateDetail />} />
+
+          {/* Admin */}
           <Route path="/admin/places" element={<AdminPlaces />} />
         </Routes>
       </main>

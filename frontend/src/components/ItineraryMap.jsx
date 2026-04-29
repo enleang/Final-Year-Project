@@ -24,6 +24,45 @@ const isValidCoordinate = (place) => {
   );
 };
 
+const formatDistance = (meters) => {
+  if (!Number.isFinite(meters)) return "";
+  const km = meters / 1000;
+  return `${km.toFixed(1)} km`;
+};
+
+const formatDuration = (seconds) => {
+  if (!Number.isFinite(seconds)) return "";
+
+  const minutes = Math.round(seconds / 60);
+
+  if (minutes < 60) {
+    return `${minutes} min`;
+  }
+
+  const hours = Math.floor(minutes / 60);
+  const remainingMinutes = minutes % 60;
+
+  if (remainingMinutes === 0) {
+    return `${hours} hr`;
+  }
+
+  return `${hours} hr ${remainingMinutes} min`;
+};
+
+function ResizeMap() {
+  const map = useMap();
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      map.invalidateSize();
+    }, 300);
+
+    return () => clearTimeout(timer);
+  }, [map]);
+
+  return null;
+}
+
 function FitBounds({ places }) {
   const map = useMap();
 
@@ -47,70 +86,90 @@ function FitBounds({ places }) {
   return null;
 }
 
-function ResizeMap() {
+function DayRouting({ routeGroups, onRouteSummariesChange }) {
   const map = useMap();
 
   useEffect(() => {
-    const timer = setTimeout(() => {
-      map.invalidateSize();
-    }, 300);
-
-    return () => clearTimeout(timer);
-  }, [map]);
-
-  return null;
-}
-
-function Routing({ places }) {
-  const map = useMap();
-
-  useEffect(() => {
-    if (!map || !places || places.length < 2) return;
-
-    const waypoints = places.map((place) =>
-      L.latLng(Number(place.coordinates.lat), Number(place.coordinates.lng))
-    );
-
-    let routingControl = null;
-
-    try {
-      routingControl = L.Routing.control({
-        waypoints,
-        routeWhileDragging: false,
-        addWaypoints: false,
-        draggableWaypoints: false,
-        fitSelectedRoutes: false,
-        show: false,
-        createMarker: () => null,
-        lineOptions: {
-          styles: [
-            { color: "#ffffff", opacity: 0.9, weight: 11 },
-            { color: "#2563eb", opacity: 1, weight: 6 },
-          ],
-        },
-      });
-
-      routingControl.addTo(map);
-    } catch (error) {
-      console.error("Failed to create routing control:", error);
+    if (!map || !routeGroups || routeGroups.length === 0) {
+      onRouteSummariesChange?.({});
+      return;
     }
 
+    const controls = [];
+    const summaries = {};
+
+    routeGroups.forEach((group) => {
+      const validPlaces = (group.places || []).filter(isValidCoordinate);
+
+      if (validPlaces.length < 2) return;
+
+      const waypoints = validPlaces.map((place) =>
+        L.latLng(Number(place.coordinates.lat), Number(place.coordinates.lng))
+      );
+
+      try {
+        const control = L.Routing.control({
+          waypoints,
+          routeWhileDragging: false,
+          addWaypoints: false,
+          draggableWaypoints: false,
+          fitSelectedRoutes: false,
+          show: false,
+          createMarker: () => null,
+          lineOptions: {
+            styles: [
+              {
+                color: "#ffffff",
+                opacity: 0.9,
+                weight: 10,
+              },
+              {
+                color: group.color || "#2563eb",
+                opacity: 1,
+                weight: 5,
+              },
+            ],
+          },
+        });
+
+        control.on("routesfound", (e) => {
+          const route = e.routes?.[0];
+
+          if (!route?.summary) return;
+
+          summaries[group.id] = {
+            distanceMeters: route.summary.totalDistance,
+            durationSeconds: route.summary.totalTime,
+            distanceText: formatDistance(route.summary.totalDistance),
+            durationText: formatDuration(route.summary.totalTime),
+          };
+
+          onRouteSummariesChange?.({ ...summaries });
+        });
+
+        control.addTo(map);
+        controls.push(control);
+      } catch (error) {
+        console.error("Failed to create day route:", error);
+      }
+    });
+
     return () => {
-      if (!routingControl) return;
+      controls.forEach((control) => {
+        try {
+          control.getPlan()?.setWaypoints([]);
+        } catch {
+          // ignore cleanup issue
+        }
 
-      try {
-        routingControl.getPlan()?.setWaypoints([]);
-      } catch {
-        // ignore cleanup issue
-      }
-
-      try {
-        map.removeControl(routingControl);
-      } catch {
-        // ignore cleanup issue
-      }
+        try {
+          map.removeControl(control);
+        } catch {
+          // ignore cleanup issue
+        }
+      });
     };
-  }, [places, map]);
+  }, [map, routeGroups, onRouteSummariesChange]);
 
   return null;
 }
@@ -140,7 +199,11 @@ const createNumberedIcon = (number, color = "#0f766e") =>
     iconAnchor: [17, 17],
   });
 
-function ItineraryMap({ places = [] }) {
+function ItineraryMap({
+  places = [],
+  routeGroups = [],
+  onRouteSummariesChange,
+}) {
   const validPlaces = useMemo(
     () => places.filter(isValidCoordinate),
     [places]
@@ -149,11 +212,6 @@ function ItineraryMap({ places = [] }) {
   const invalidPlaces = useMemo(
     () => places.filter((place) => !isValidCoordinate(place)),
     [places]
-  );
-
-  const routeKey = useMemo(
-    () => validPlaces.map((place) => place._id).join("-"),
-    [validPlaces]
   );
 
   const defaultCenter =
@@ -169,19 +227,9 @@ function ItineraryMap({ places = [] }) {
       {invalidPlaces.length > 0 && (
         <div className="mb-3 rounded-xl bg-red-100 px-4 py-3 text-sm text-red-700">
           <p className="font-semibold">
-            {invalidPlaces.length} place(s) cannot be shown on the map because
+            {invalidPlaces.length} stop(s) cannot be shown on the map because
             they have invalid or missing coordinates.
           </p>
-
-          <ul className="mt-2 list-disc pl-5">
-            {invalidPlaces.map((place, index) => (
-              <li key={place._id || `${place.name}-${index}`}>
-                {place.name || "Unnamed place"} — lat:{" "}
-                {String(place.coordinates?.lat ?? "missing")}, lng:{" "}
-                {String(place.coordinates?.lng ?? "missing")}
-              </li>
-            ))}
-          </ul>
         </div>
       )}
 
@@ -189,7 +237,7 @@ function ItineraryMap({ places = [] }) {
         center={defaultCenter}
         zoom={6}
         scrollWheelZoom={true}
-        className="h-[560px] w-full rounded-2xl z-0"
+        className="h-[calc(100vh-105px)] w-full rounded-2xl z-0"
       >
         <TileLayer
           attribution="&copy; OpenStreetMap contributors"
@@ -206,12 +254,19 @@ function ItineraryMap({ places = [] }) {
               Number(place.coordinates.lat),
               Number(place.coordinates.lng),
             ]}
-            icon={createNumberedIcon(place.stopNumber || index + 1, place.dayColor || "#0f766e")}
+            icon={createNumberedIcon(
+              place.stopNumber || index + 1,
+              place.dayColor || "#0f766e"
+            )}
           >
             <Popup>
               <div className="min-w-[190px]">
                 <p className="text-xs font-semibold text-slate-500">
-                  Stop {place.dayLabel ? `${place.dayLabel} • Stop ${place.stopNumber || index +1}` : `Stop ${index + 1}`}
+                  {place.dayLabel
+                    ? `${place.dayLabel} • Stop ${
+                        place.stopNumber || index + 1
+                      }`
+                    : `Stop ${index + 1}`}
                 </p>
 
                 <h3 className="font-bold text-slate-900">{place.name}</h3>
@@ -228,15 +283,16 @@ function ItineraryMap({ places = [] }) {
                     <p className="mt-2 text-sm text-slate-500">
                       {place.description}
                     </p>
-                )}
+                  )}
               </div>
             </Popup>
           </Marker>
         ))}
 
-        {validPlaces.length >= 2 && (
-          <Routing key={routeKey} places={validPlaces} />
-        )}
+        <DayRouting
+          routeGroups={routeGroups}
+          onRouteSummariesChange={onRouteSummariesChange}
+        />
       </MapContainer>
     </div>
   );

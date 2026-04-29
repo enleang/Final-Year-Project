@@ -70,23 +70,28 @@ const getIdString = (value) => {
   return value.toString();
 };
 
-const userIsTripOwner = (trip, userId) => {
-  if (!trip) return false;
-  return getIdString(trip.owner) === userId.toString();
-};
-
 const userCanAccessTrip = (trip, userId) => {
   if (!trip) return false;
 
   const currentUserId = userId.toString();
 
-  const isOwner = getIdString(trip.owner) === currentUserId;
+  const ownerId = getIdString(trip.owner || trip.user);
 
-  const isCollaborator = trip.collaborators.some(
+  const isOwner = ownerId === currentUserId;
+
+  const isCollaborator = (trip.collaborators || []).some(
     (collaborator) => getIdString(collaborator) === currentUserId
   );
 
   return isOwner || isCollaborator;
+};
+
+const userIsTripOwner = (trip, userId) => {
+  if (!trip) return false;
+
+  const ownerId = getIdString(trip.owner || trip.user);
+
+  return ownerId === userId.toString();
 };
 
 const getMyTrips = async (req, res) => {
@@ -113,7 +118,7 @@ const getMyTrips = async (req, res) => {
 const getTripById = async (req, res) => {
   try {
     const trip = await Trip.findById(req.params.tripId)
-      .populate("owner","name email")
+      .populate("owner", "name email")
       .populate("unscheduledPlaces")
       .populate({
         path: "days.places",
@@ -129,6 +134,8 @@ const getTripById = async (req, res) => {
 
     res.status(200).json(trip);
   } catch (error) {
+    console.error("Get trip by ID error:", error);
+
     res.status(500).json({
       message: "Failed to load trip",
       error: error.message,
@@ -448,19 +455,40 @@ const addCustomPlaceToTrip = async (req, res) => {
       console.log("Manual geocoding address:", address);
 
     if (missingCoordinates) {
-      const geoRes = await axios.get(
-      "https://nominatim.openstreetmap.org/search",
-      {
-        params: {
-          q: address,
-          format: "json",
-          limit: 1,
-        },
-        headers: {
-          "User-Agent": "MalaysiaTourismFYP/1.0",
-        },
+      let geoRes;
+
+      try {
+        geoRes = await axios.get("https://nominatim.openstreetmap.org/search", {
+          params: {
+            q: `${address}, ${trip.destination || "Malaysia"}`,
+            format: "json",
+            limit: 1,
+          },
+          headers: {
+            "User-Agent": "MalaysiaTourismFYP/1.0 (student-project)",
+            "Accept-Language": "en",
+          },
+          timeout: 10000,
+        });
+      } catch (error) {
+        console.error(
+          "Manual geocode error:",
+          error.response?.status,
+          error.response?.data || error.message
+        );
+
+        if (error.response?.status === 429) {
+          return res.status(429).json({
+            message:
+              "Address lookup is temporarily limited. Please wait a few seconds or select an address from the search results.",
+          });
+        }
+
+        return res.status(500).json({
+          message: "Failed to search address. Please try again later.",
+          error: error.message,
+        });
       }
-    );
 
       if (!geoRes.data || geoRes.data.length === 0) {
         return res.status(404).json({
@@ -850,6 +878,59 @@ const optimizeTripDayRoute = async (req, res) => {
   }
 };
 
+const updateTripPlaceNote = async (req, res) => {
+  try {
+    const { tripId } = req.params;
+    const { placeId, note } = req.body;
+
+    if (!placeId) {
+      return res.status(400).json({
+        message: "placeId is required",
+      });
+    }
+
+    const trip = await Trip.findById(tripId);
+
+    if (!userCanAccessTrip(trip, req.user._id)) {
+      return res.status(404).json({
+        message: "Trip not found",
+      });
+    }
+
+    const place = await Place.findById(placeId);
+
+    if (!place) {
+      return res.status(404).json({
+        message: "Place not found",
+      });
+    }
+
+    // Temporary safe rule:
+    // Only allow editing notes for user-created custom places.
+    if (!place.isCustom) {
+      return res.status(400).json({
+        message: "Only custom place notes can be edited for now.",
+      });
+    }
+
+    place.description = note?.trim() || "Custom place";
+
+    await place.save();
+
+    const updatedTrip = await populateTrip(trip._id);
+
+    res.status(200).json({
+      message: "Note updated successfully",
+      trip: updatedTrip,
+    });
+  } catch (error) {
+    res.status(500).json({
+      message: "Failed to update note",
+      error: error.message,
+    });
+  }
+};
+
 module.exports = {
   getMyTrips,
   getTripById,
@@ -863,4 +944,5 @@ module.exports = {
   optimizeTripDayRoute,
   inviteCollaborator,
   removeCollaborator,
+  updateTripPlaceNote,
 };
