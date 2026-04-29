@@ -617,7 +617,7 @@ function TripDetail() {
 
       <div className="relative">
         <aside
-          className={`fixed left-0 top-0 z-[9999] h-screen w-[360px] transform bg-white shadow-2xl transition-transform duration-300 ease-in-out ${
+          className={`fixed left-0 top-0 z-[12000] h-screen w-[360px] transform bg-white shadow-2xl transition-transform duration-300 ease-in-out ${
             showMap ? "translate-x-0" : "-translate-x-full"
           }`}
         >
@@ -631,7 +631,7 @@ function TripDetail() {
 
             <button
               onClick={() => setShowMap(false)}
-              className="absolute -right-4 top-1/2 z-[10000] flex h-16 w-8 -translate-y-1/2 items-center justify-center rounded-r-full bg-white text-lg font-bold text-teal-700 shadow-md ring-1 ring-slate-200 hover:bg-teal-50"
+              className="absolute -right-4 top-1/2 z-[13000] flex h-16 w-8 -translate-y-1/2 items-center justify-center rounded-r-full bg-white text-lg font-bold text-teal-700 shadow-md ring-1 ring-slate-200 hover:bg-teal-50"
               title="Close map"
             >
               {"<"}
@@ -661,7 +661,7 @@ function TripDetail() {
         {!showMap && (
           <button
             onClick={() => setShowMap(true)}
-            className="fixed left-0 top-1/2 z-[9999] flex h-16 w-8 -translate-y-1/2 items-center justify-center rounded-r-full bg-white text-lg font-bold text-teal-700 shadow-md ring-1 ring-slate-200 hover:bg-teal-50"
+            className="fixed left-0 top-1/2 z-[12000] flex h-16 w-8 -translate-y-1/2 items-center justify-center rounded-r-full bg-white text-lg font-bold text-teal-700 shadow-md ring-1 ring-slate-200 hover:bg-teal-50"
             title="Open map"
           >
             {">"}

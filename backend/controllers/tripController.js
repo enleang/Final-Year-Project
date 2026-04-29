@@ -197,7 +197,8 @@ const createTrip = async (req, res) => {
 
 const updateTrip = async (req, res) => {
   try {
-    const { title, destination, startDate, endDate } = req.body;
+    const { title, destination, startDate, endDate, keepItinerary = true } =
+      req.body;
 
     const trip = await Trip.findById(req.params.tripId);
 
@@ -207,21 +208,32 @@ const updateTrip = async (req, res) => {
       });
     }
 
-    if (title) trip.title = title;
-    if (destination !== undefined) trip.destination = destination;
-
-    let finalStartDate = startDate || null;
-    let finalEndDate = endDate || null;
-
-    if (finalStartDate && !finalEndDate) {
-      finalEndDate = finalStartDate;
+    if (title !== undefined && title.trim()) {
+      trip.title = title.trim();
     }
 
-    if (!finalStartDate && finalEndDate) {
-      finalStartDate = finalEndDate;
+    if (destination !== undefined) {
+      trip.destination = destination || "Malaysia";
     }
 
-    if (startDate !== undefined || endDate !== undefined) {
+    const isChangingDates =
+      startDate !== undefined || endDate !== undefined;
+
+    if (isChangingDates) {
+      let finalStartDate = startDate || null;
+      let finalEndDate = endDate || null;
+
+      if (finalStartDate && !finalEndDate) {
+        finalEndDate = finalStartDate;
+      }
+
+      if (!finalStartDate && finalEndDate) {
+        finalStartDate = finalEndDate;
+      }
+
+      const oldDays = trip.days || [];
+      const oldUnscheduledPlaces = trip.unscheduledPlaces || [];
+
       if (finalStartDate && finalEndDate) {
         const start = new Date(finalStartDate);
         const end = new Date(finalEndDate);
@@ -232,33 +244,53 @@ const updateTrip = async (req, res) => {
           });
         }
 
-        const oldDays = trip.days || [];
         const newDays = buildTripDays(finalStartDate, finalEndDate);
 
-        newDays.forEach((newDay) => {
-          const matchingOldDay = oldDays.find((oldDay) => {
-            if (!oldDay.date || !newDay.date) return false;
-
-            return (
-              new Date(oldDay.date).toDateString() ===
-              new Date(newDay.date).toDateString()
-            );
+        if (keepItinerary) {
+          newDays.forEach((newDay, index) => {
+            if (oldDays[index]) {
+              newDay.places = oldDays[index].places || [];
+              newDay.color = oldDays[index].color || newDay.color;
+            }
           });
 
-          if (matchingOldDay) {
-            newDay.places = matchingOldDay.places;
-            newDay.color = matchingOldDay.color;
+          // If old trip had more days than the new date range,
+          // put the extra places into the last new day so they are not lost.
+          if (oldDays.length > newDays.length && newDays.length > 0) {
+            const extraPlaces = oldDays
+              .slice(newDays.length)
+              .flatMap((day) => day.places || []);
+
+            newDays[newDays.length - 1].places = [
+              ...(newDays[newDays.length - 1].places || []),
+              ...extraPlaces,
+            ];
           }
-        });
+
+          // Keep unscheduled places as unscheduled.
+          trip.unscheduledPlaces = oldUnscheduledPlaces;
+        } else {
+          // User wants a fresh plan.
+          newDays.forEach((day) => {
+            day.places = [];
+          });
+
+          trip.unscheduledPlaces = [];
+        }
 
         trip.days = newDays;
       } else {
-        const allDayPlaces = trip.days.flatMap((day) => day.places || []);
+        // User removed dates.
+        if (keepItinerary) {
+          const allDayPlaces = oldDays.flatMap((day) => day.places || []);
 
-        trip.unscheduledPlaces = [
-          ...trip.unscheduledPlaces,
-          ...allDayPlaces,
-        ];
+          trip.unscheduledPlaces = [
+            ...oldUnscheduledPlaces,
+            ...allDayPlaces,
+          ];
+        } else {
+          trip.unscheduledPlaces = [];
+        }
 
         trip.days = [];
       }
