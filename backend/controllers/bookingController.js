@@ -59,6 +59,7 @@ const createBooking = async (req, res) => {
       startDate,
       endDate,
       guests,
+      rooms,
       quantity,
       pricePerUnit,
     } = req.body;
@@ -122,15 +123,22 @@ const createBooking = async (req, res) => {
         });
       }
 
-      const guestCount = Number(guests || 1);
+        const guestCount = Number(guests || 1);
+        const roomCount = Number(rooms || 1);
 
-      if (!Number.isFinite(guestCount) || guestCount <= 0) {
+        if (!Number.isFinite(guestCount) || guestCount <= 0) {
         return res.status(400).json({
-          message: "Invalid guest count",
+            message: "Invalid guest count",
         });
-      }
+        }
 
-      totalPrice = nights * unitPrice * guestCount;
+        if (!Number.isFinite(roomCount) || roomCount <= 0) {
+        return res.status(400).json({
+            message: "Invalid room count",
+        });
+        }
+
+        totalPrice = nights * unitPrice * roomCount;
     }
 
     if (type === "themePark") {
@@ -153,7 +161,8 @@ const createBooking = async (req, res) => {
       location: location || "",
       startDate,
       endDate: type === "hotel" ? endDate : undefined,
-      guests: type === "hotel" ? Number(guests || 1) : undefined,
+      guests: type === "hotel" ? Number(rooms || 1) : undefined,
+      rooms: type === "themePark" ? Number(quantity || 1) : undefined,
       quantity: type === "themePark" ? Number(quantity || 1) : undefined,
       pricePerUnit: unitPrice,
       totalPrice,
@@ -203,8 +212,46 @@ const cancelBooking = async (req, res) => {
   }
 };
 
+const paySandboxBooking = async (req, res) => {
+  try {
+    const { bookingId } = req.params;
+
+    const booking = await Booking.findById(bookingId).populate("trip");
+
+    if (!booking) {
+      return res.status(404).json({ message: "Booking not found" });
+    }
+
+    if (!isTripMember(booking.trip, req.user._id)) {
+      return res.status(403).json({
+        message: "Not allowed to pay for this booking",
+      });
+    }
+
+    if (booking.status === "cancelled") {
+      return res.status(400).json({
+        message: "Cannot pay for a cancelled booking",
+      });
+    }
+
+    booking.paymentStatus = "paid_simulated";
+    booking.paymentProvider = "internal_sandbox";
+
+    await booking.save();
+
+    res.json({
+      message: "Sandbox payment completed successfully",
+      booking,
+    });
+  } catch (error) {
+    console.error("Sandbox payment error:", error);
+    res.status(500).json({ message: "Server error" });
+  }
+};
+
 module.exports = {
   getTripBookings,
   createBooking,
   cancelBooking,
+  paySandboxBooking,
 };

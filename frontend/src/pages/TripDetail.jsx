@@ -19,7 +19,8 @@ import api from "../services/api";
 import ItineraryMap from "../components/ItineraryMap";
 import TripHeroCard from "../components/TripHeroCard";
 import InviteTripmatesModal from "../components/InviteTripmatesModal";
-import BookingPanel from "../components/bookings/BookingPanel";
+import BookingEntryCard from "../components/bookings/BookingEntryCard";
+import TripBookingSummary from "../components/bookings/TripBookingSummary";
 
 const emptyCustomPlace = {
   name: "",
@@ -925,7 +926,13 @@ function TripDetail() {
                 and theme park ticket booking for this trip.
                 It uses the current tripId from useParams().
             ========================== */}
-            <BookingPanel tripId={tripId} />
+            <BookingEntryCard tripId={tripId} />
+
+            {/* =========================
+              SAVED BOOKING SUMMARY
+              Shows hotel/theme park bookings already saved into MongoDB.
+          ========================== */}
+            <TripBookingSummary tripId={tripId} />
           </div>
         </div>
       </div>

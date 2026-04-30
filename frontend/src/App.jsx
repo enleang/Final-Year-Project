@@ -10,6 +10,8 @@ import StateDetail from "./pages/StateDetail";
 import AdminPlaces from "./pages/AdminPlaces";
 import Trips from "./pages/Trips";
 import TripDetail from "./pages/TripDetail";
+import HotelSearchBooking from "./pages/HotelSearchBooking";
+// import ThemeParkSearchBooking from "./pages/ThemeParkSearchBooking";
 
 function App() {
   return (
@@ -18,7 +20,7 @@ function App() {
 
       <main className="max-w-7xl mx-auto px-4 py-6">
         <Routes>
-          {/* Home page */}
+          {/* Home / Explore */}
           <Route path="/" element={<Explore />} />
 
           {/* Auth */}
@@ -28,14 +30,28 @@ function App() {
           {/* Old itinerary page */}
           <Route path="/itinerary" element={<Itinerary />} />
 
-          {/* New trips system */}
+          {/* Trips */}
           <Route path="/trips" element={<Trips />} />
           <Route path="/trips/:tripId" element={<TripDetail />} />
+
+          {/* Sandbox hotel booking */}
+          <Route
+            path="/trips/:tripId/bookings/hotels"
+            element={<HotelSearchBooking />}
+          />
+
+          {/* Theme park booking - add this later after file is created */}
+          {/*
+          <Route
+            path="/trips/:tripId/bookings/theme-parks"
+            element={<ThemeParkSearchBooking />}
+          />
+          */}
 
           {/* Places */}
           <Route path="/places/:id" element={<PlaceDetail />} />
 
-          {/* State detail routes */}
+          {/* State detail */}
           <Route path="/states/:state" element={<StateDetail />} />
           <Route path="/explore/:state" element={<StateDetail />} />
 

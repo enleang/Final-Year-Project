@@ -44,6 +44,11 @@ const bookingSchema = new mongoose.Schema(
       default: 1,
     },
 
+    rooms: {
+  type: Number,
+  default: 1,
+},
+
     quantity: {
       type: Number,
       default: 1,

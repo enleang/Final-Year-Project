@@ -1,3 +1,4 @@
+{/*
 import { useEffect, useMemo, useState } from "react";
 import api from "../../services/api";
 
@@ -658,3 +659,4 @@ function BookingPanel({ tripId }) {
 }
 
 export default BookingPanel;
+*/}
