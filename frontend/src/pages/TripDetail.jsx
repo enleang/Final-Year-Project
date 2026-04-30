@@ -19,6 +19,7 @@ import api from "../services/api";
 import ItineraryMap from "../components/ItineraryMap";
 import TripHeroCard from "../components/TripHeroCard";
 import InviteTripmatesModal from "../components/InviteTripmatesModal";
+import BookingPanel from "../components/bookings/BookingPanel";
 
 const emptyCustomPlace = {
   name: "",
@@ -818,6 +819,11 @@ function TripDetail() {
               </section>
             )}
 
+              {/* =========================
+                ITINERARY DAYS SECTION
+                This section displays each trip day, places, drag-and-drop reorder,
+                route optimization, and custom place form.
+            ========================== */}
             {tripDays.map((day, dayIndex) => {
               const dayPlaces = day.places || [];
 
@@ -912,6 +918,14 @@ function TripDetail() {
                 </section>
               );
             })}
+
+            {/* =========================
+                SANDBOX BOOKING SECTION
+                This section lets the user simulate hotel booking
+                and theme park ticket booking for this trip.
+                It uses the current tripId from useParams().
+            ========================== */}
+            <BookingPanel tripId={tripId} />
           </div>
         </div>
       </div>

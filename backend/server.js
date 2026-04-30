@@ -8,6 +8,7 @@ const placesRoutes = require("./routes/placesRoutes");
 const itineraryRoutes = require("./routes/itineraryRoutes");
 const geocodeRoutes = require("./routes/geocodeRoutes");
 const tripRoutes = require("./routes/tripRoutes");
+const bookingRoutes = require("./routes/bookingRoutes");
 
 dotenv.config();
 connectDB();
@@ -22,6 +23,7 @@ app.use("/api/places", placesRoutes);
 app.use("/api/itinerary", itineraryRoutes);
 app.use("/api/geocode", geocodeRoutes);
 app.use("/api/trips", tripRoutes);
+app.use("/api/bookings",bookingRoutes);
 
 const PORT = process.env.PORT || 5000;
 

@@ -1,0 +1,210 @@
+const Booking = require("../models/Booking");
+const Trip = require("../models/Trip");
+
+const generateReferenceNo = (type) => {
+  const prefix = type === "hotel" ? "HTL" : "TPK";
+  const date = new Date().toISOString().slice(0, 10).replace(/-/g, "");
+  const random = Math.floor(1000 + Math.random() * 9000);
+
+  return `${prefix}-${date}-${random}`;
+};
+
+const isTripMember = (trip, userId) => {
+  const currentUserId = userId.toString();
+
+  const ownerId = trip.owner?.toString();
+  const isOwner = ownerId === currentUserId;
+
+  const isCollaborator = trip.collaborators?.some((collaboratorId) => {
+    return collaboratorId.toString() === currentUserId;
+  });
+
+  return isOwner || isCollaborator;
+};
+
+const getTripBookings = async (req, res) => {
+  try {
+    const { tripId } = req.params;
+
+    const trip = await Trip.findById(tripId);
+
+    if (!trip) {
+      return res.status(404).json({ message: "Trip not found" });
+    }
+
+    if (!isTripMember(trip, req.user._id)) {
+      return res.status(403).json({
+        message: "Not allowed to view bookings for this trip",
+      });
+    }
+
+    const bookings = await Booking.find({ trip: tripId }).sort({
+      createdAt: -1,
+    });
+
+    res.json(bookings);
+  } catch (error) {
+    console.error("Get trip bookings error:", error);
+    res.status(500).json({ message: "Server error" });
+  }
+};
+
+const createBooking = async (req, res) => {
+  try {
+    const {
+      tripId,
+      type,
+      itemName,
+      location,
+      startDate,
+      endDate,
+      guests,
+      quantity,
+      pricePerUnit,
+    } = req.body;
+
+    if (!tripId || !type || !itemName || !startDate || !pricePerUnit) {
+      return res.status(400).json({
+        message: "Missing required booking fields",
+      });
+    }
+
+    if (!["hotel", "themePark"].includes(type)) {
+      return res.status(400).json({
+        message: "Invalid booking type",
+      });
+    }
+
+    const trip = await Trip.findById(tripId);
+
+    if (!trip) {
+      return res.status(404).json({ message: "Trip not found" });
+    }
+
+    if (!isTripMember(trip, req.user._id)) {
+      return res.status(403).json({
+        message: "Not allowed to create booking for this trip",
+      });
+    }
+
+    const unitPrice = Number(pricePerUnit);
+
+    if (!Number.isFinite(unitPrice) || unitPrice <= 0) {
+      return res.status(400).json({
+        message: "Invalid price per unit",
+      });
+    }
+
+    let totalPrice = 0;
+
+    if (type === "hotel") {
+      if (!endDate) {
+        return res.status(400).json({
+          message: "Hotel booking requires check-out date",
+        });
+      }
+
+      const checkIn = new Date(startDate);
+      const checkOut = new Date(endDate);
+
+      if (Number.isNaN(checkIn.getTime()) || Number.isNaN(checkOut.getTime())) {
+        return res.status(400).json({
+          message: "Invalid hotel booking dates",
+        });
+      }
+
+      const diffMs = checkOut - checkIn;
+      const nights = Math.ceil(diffMs / (1000 * 60 * 60 * 24));
+
+      if (nights <= 0) {
+        return res.status(400).json({
+          message: "Check-out date must be after check-in date",
+        });
+      }
+
+      const guestCount = Number(guests || 1);
+
+      if (!Number.isFinite(guestCount) || guestCount <= 0) {
+        return res.status(400).json({
+          message: "Invalid guest count",
+        });
+      }
+
+      totalPrice = nights * unitPrice * guestCount;
+    }
+
+    if (type === "themePark") {
+      const ticketQuantity = Number(quantity || 1);
+
+      if (!Number.isFinite(ticketQuantity) || ticketQuantity <= 0) {
+        return res.status(400).json({
+          message: "Invalid ticket quantity",
+        });
+      }
+
+      totalPrice = unitPrice * ticketQuantity;
+    }
+
+    const booking = await Booking.create({
+      trip: tripId,
+      user: req.user._id,
+      type,
+      itemName,
+      location: location || "",
+      startDate,
+      endDate: type === "hotel" ? endDate : undefined,
+      guests: type === "hotel" ? Number(guests || 1) : undefined,
+      quantity: type === "themePark" ? Number(quantity || 1) : undefined,
+      pricePerUnit: unitPrice,
+      totalPrice,
+      referenceNo: generateReferenceNo(type),
+      status: "confirmed",
+      paymentStatus: "simulation_only",
+      paymentProvider: "internal_sandbox",
+    });
+
+    res.status(201).json(booking);
+  } catch (error) {
+    console.error("Create booking error:", error);
+
+    if (error.code === 11000) {
+      return res.status(400).json({
+        message: "Booking reference number already exists. Please try again.",
+      });
+    }
+
+    res.status(500).json({ message: "Server error" });
+  }
+};
+
+const cancelBooking = async (req, res) => {
+  try {
+    const { bookingId } = req.params;
+
+    const booking = await Booking.findById(bookingId).populate("trip");
+
+    if (!booking) {
+      return res.status(404).json({ message: "Booking not found" });
+    }
+
+    if (!isTripMember(booking.trip, req.user._id)) {
+      return res.status(403).json({
+        message: "Not allowed to cancel this booking",
+      });
+    }
+
+    booking.status = "cancelled";
+    await booking.save();
+
+    res.json(booking);
+  } catch (error) {
+    console.error("Cancel booking error:", error);
+    res.status(500).json({ message: "Server error" });
+  }
+};
+
+module.exports = {
+  getTripBookings,
+  createBooking,
+  cancelBooking,
+};
