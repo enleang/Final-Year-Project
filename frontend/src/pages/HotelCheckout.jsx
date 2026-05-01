@@ -25,7 +25,7 @@ function HotelCheckout() {
     phone: "",
     specialRequest: "",
     liftPreference: "",
-    paymentMethod: "pay_now",
+    paymentMethod: "billplz_sandbox",
   });
 
   const [submitting, setSubmitting] = useState(false);
@@ -68,40 +68,107 @@ function HotelCheckout() {
       [field]: value,
     }));
   };
+  
+  const validateGuestForm = () => {
+    if (!guestForm.givenName.trim()) {
+      return "Please enter given name.";
+    }
 
-  const handleConfirmBooking = async () => {
+    if (!guestForm.surname.trim()) {
+      return "Please enter surname.";
+    }
+
+    if (!guestForm.nationality.trim()) {
+      return "Please enter nationality.";
+    }
+
+    if (!guestForm.email.trim()) {
+      return "Please enter email.";
+    }
+
+    if (!guestForm.phone.trim()) {
+      return "Please enter mobile number.";
+    }
+
+    return "";
+  };
+
+const handleConfirmBooking = async () => {
     setMessage("");
 
-    if (!guestForm.givenName || !guestForm.surname || !guestForm.email || !guestForm.phone) {
-      setMessage("Please fill in guest name, email, and mobile number.");
+    const validationMessage = validateGuestForm();
+
+    if (validationMessage) {
+      setMessage(validationMessage);
       return;
     }
 
     try {
       setSubmitting(true);
 
-      await api.post("/bookings", {
+      const createRes = await api.post("/bookings", {
         tripId,
         type: "hotel",
         itemName: `${hotel.name} - ${room.name}`,
-        location: hotel.address?.full || hotel.location,
+        location: hotel.address?.full || hotel.location || hotel.area || "",
         startDate: checkIn,
         endDate: checkOut,
-
-        // If your backend already supports rooms, use both guests and rooms.
-        // If not, keep guests as rooms temporarily.
-        guests: Number(rooms || 1),
-
+        guests: Number(travelers || 1),
+        rooms: Number(rooms || 1),
         pricePerUnit: Number(room.pricePerNight || 0),
+
+        guestInfo: {
+          givenName: guestForm.givenName.trim(),
+          surname: guestForm.surname.trim(),
+          nationality: guestForm.nationality.trim(),
+          email: guestForm.email.trim(),
+          phone: guestForm.phone.trim(),
+        },
+
+        specialRequest: {
+          liftPreference: guestForm.liftPreference,
+          note: guestForm.specialRequest,
+        },
       });
+
+      const booking = createRes.data?.booking || createRes.data;
+
+      if (!booking?._id) {
+        setMessage("Booking was created, but booking ID was not returned.");
+        return;
+      }
+
+      if (guestForm.paymentMethod === "billplz_sandbox") {
+        const billRes = await api.post(`/bookings/${booking._id}/pay-billplz`);
+
+        if (billRes.data?.billUrl) {
+          window.location.href = billRes.data.billUrl;
+          return;
+        }
+
+        setMessage("Billplz sandbox bill was created, but no payment URL was returned.");
+        return;
+      }
+
+      if (guestForm.paymentMethod === "internal_sandbox") {
+        await api.patch(`/bookings/${booking._id}/pay-sandbox`);
+
+        navigate(`/trips/${tripId}`, {
+          state: {
+            bookingMessage: "Hotel booking paid using internal sandbox.",
+          },
+        });
+
+        return;
+      }
 
       navigate(`/trips/${tripId}`, {
         state: {
-          bookingMessage: "Hotel booking created successfully.",
+          bookingMessage: "Hotel booking saved. You can pay later from Trip Detail.",
         },
       });
     } catch (error) {
-      setMessage(error.response?.data?.message || "Failed to confirm booking.");
+      setMessage(error.response?.data?.message || "Failed to continue booking.");
     } finally {
       setSubmitting(false);
     }
@@ -263,23 +330,43 @@ function HotelCheckout() {
             </h2>
 
             <div className="mt-5 space-y-4">
-              <label className="flex items-start gap-3 rounded-2xl border border-slate-200 p-4">
+              <label className="flex cursor-pointer items-start gap-3 rounded-2xl border border-slate-200 p-4 hover:border-teal-400">
                 <input
                   type="radio"
                   name="paymentMethod"
-                  value="pay_now"
-                  checked={guestForm.paymentMethod === "pay_now"}
+                  value="billplz_sandbox"
+                  checked={guestForm.paymentMethod === "billplz_sandbox"}
                   onChange={(e) => handleChange("paymentMethod", e.target.value)}
                 />
                 <span>
-                  <span className="block font-bold text-slate-900">Pay now</span>
+                  <span className="block font-bold text-slate-900">
+                    Pay with Billplz Sandbox
+                  </span>
                   <span className="block text-sm text-slate-500">
-                    Continue to sandbox payment after booking.
+                    Continue to Billplz sandbox payment page. No real money will be charged.
                   </span>
                 </span>
               </label>
 
-              <label className="flex items-start gap-3 rounded-2xl border border-slate-200 p-4">
+              <label className="flex cursor-pointer items-start gap-3 rounded-2xl border border-slate-200 p-4 hover:border-teal-400">
+                <input
+                  type="radio"
+                  name="paymentMethod"
+                  value="internal_sandbox"
+                  checked={guestForm.paymentMethod === "internal_sandbox"}
+                  onChange={(e) => handleChange("paymentMethod", e.target.value)}
+                />
+                <span>
+                  <span className="block font-bold text-slate-900">
+                    Pay with Internal Sandbox
+                  </span>
+                  <span className="block text-sm text-slate-500">
+                    Complete payment inside this FYP app.
+                  </span>
+                </span>
+              </label>
+
+              <label className="flex cursor-pointer items-start gap-3 rounded-2xl border border-slate-200 p-4 hover:border-teal-400">
                 <input
                   type="radio"
                   name="paymentMethod"
@@ -289,10 +376,10 @@ function HotelCheckout() {
                 />
                 <span>
                   <span className="block font-bold text-slate-900">
-                    Pay nothing until later
+                    Pay later
                   </span>
                   <span className="block text-sm text-slate-500">
-                    Save booking first, pay using sandbox payment later.
+                    Save this booking first and pay from Trip Detail later.
                   </span>
                 </span>
               </label>
@@ -339,7 +426,13 @@ function HotelCheckout() {
             disabled={submitting}
             className="mt-6 w-full rounded-2xl bg-blue-600 px-5 py-4 text-sm font-black text-white hover:bg-blue-700 disabled:opacity-60"
           >
-            {submitting ? "Booking..." : "Book"}
+            {submitting
+              ? "Processing..."
+              : guestForm.paymentMethod === "billplz_sandbox"
+              ? "Continue to Billplz Sandbox"
+              : guestForm.paymentMethod === "internal_sandbox"
+              ? "Pay with Internal Sandbox"
+              : "Save Booking"}
           </button>
 
           <p className="mt-4 text-xs leading-5 text-slate-400">
