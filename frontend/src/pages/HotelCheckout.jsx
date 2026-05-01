@@ -25,7 +25,8 @@ function HotelCheckout() {
     phone: "",
     specialRequest: "",
     liftPreference: "",
-    paymentMethod: "billplz_sandbox",
+    //paymentMethod: "billplz_sandbox",
+    paymentMethod: "internal_sandbox",
   });
 
   const [submitting, setSubmitting] = useState(false);
@@ -93,7 +94,7 @@ function HotelCheckout() {
     return "";
   };
 
-const handleConfirmBooking = async () => {
+{/*const handleConfirmBooking = async () => {
     setMessage("");
 
     const validationMessage = validateGuestForm();
@@ -182,6 +183,83 @@ const handleConfirmBooking = async () => {
       setSubmitting(false);
     }
   };
+  */}
+
+  //internal sandbox temporary
+  const handleConfirmBooking = async () => {
+  setMessage("");
+
+  const validationMessage = validateGuestForm();
+
+  if (validationMessage) {
+    setMessage(validationMessage);
+    return;
+  }
+
+  try {
+    setSubmitting(true);
+
+    const createRes = await api.post("/bookings", {
+      tripId,
+      type: "hotel",
+      itemName: `${hotel.name} - ${room.name}`,
+      location: hotel.address?.full || hotel.location || hotel.area || "",
+      startDate: checkIn,
+      endDate: checkOut,
+      guests: Number(travelers || 1),
+      rooms: Number(rooms || 1),
+      pricePerUnit: Number(room.pricePerNight || 0),
+
+      guestInfo: {
+        givenName: guestForm.givenName.trim(),
+        surname: guestForm.surname.trim(),
+        nationality: guestForm.nationality.trim(),
+        email: guestForm.email.trim(),
+        phone: guestForm.phone.trim(),
+      },
+
+      specialRequest: {
+        liftPreference: guestForm.liftPreference || "",
+        note: guestForm.specialRequest || "",
+      },
+    });
+
+    const booking = createRes.data?.booking || createRes.data;
+
+    if (!booking?._id) {
+      setMessage("Booking was created, but booking ID was not returned.");
+      return;
+    }
+
+    if (guestForm.paymentMethod === "internal_sandbox") {
+      await api.patch(`/bookings/${booking._id}/pay-sandbox`);
+
+      window.alert("Sandbox payment successful. Your hotel booking is confirmed.");
+
+      navigate(`/trips/${tripId}/bookings/${booking._id}`, {
+        state: {
+          bookingMessage: "Sandbox payment successful.",
+        },
+      });
+
+      return;
+    }
+
+    navigate(`/trips/${tripId}/bookings/${booking._id}`, {
+      state: {
+        bookingMessage: "Booking saved. You can pay later from Trip Details.",
+      },
+    });
+  } catch (error) {
+    console.error("Checkout error:", error.response?.data || error.message);
+
+    setMessage(
+      error.response?.data?.message || "Failed to continue booking."
+    );
+  } finally {
+    setSubmitting(false);
+  }
+};
 
   return (
     <div className="mx-auto max-w-5xl space-y-6">
@@ -249,6 +327,9 @@ const handleConfirmBooking = async () => {
 
             <div className="mt-5 grid gap-4 sm:grid-cols-2">
               <input
+                id="givenName"
+                name="givenName"
+                required
                 value={guestForm.givenName}
                 onChange={(e) => handleChange("givenName", e.target.value)}
                 placeholder="Given names*"
@@ -256,6 +337,9 @@ const handleConfirmBooking = async () => {
               />
 
               <input
+                id="surname"
+                name="surname"
+                required
                 value={guestForm.surname}
                 onChange={(e) => handleChange("surname", e.target.value)}
                 placeholder="Surname*"
@@ -263,6 +347,9 @@ const handleConfirmBooking = async () => {
               />
 
               <input
+                id="nationality"
+                name="nationality"
+                required
                 value={guestForm.nationality}
                 onChange={(e) => handleChange("nationality", e.target.value)}
                 placeholder="Nationality*"
@@ -270,7 +357,11 @@ const handleConfirmBooking = async () => {
               />
 
               <input
+                id="email"
+                name="email"
+                required
                 value={guestForm.email}
+                autoComplete="email"
                 onChange={(e) => handleChange("email", e.target.value)}
                 placeholder="Email*"
                 type="email"
@@ -278,7 +369,11 @@ const handleConfirmBooking = async () => {
               />
 
               <input
+                id="phone"
+                name="phone"
+                required
                 value={guestForm.phone}
+                autoComplete="tel"
                 onChange={(e) => handleChange("phone", e.target.value)}
                 placeholder="+60 Mobile*"
                 className="rounded-2xl border border-slate-200 px-4 py-3 text-sm outline-none focus:border-teal-500"
@@ -339,7 +434,7 @@ const handleConfirmBooking = async () => {
             </h2>
 
             <div className="mt-5 space-y-4">
-              <label className="flex cursor-pointer items-start gap-3 rounded-2xl border border-slate-200 p-4 hover:border-teal-400">
+              {/*<label className="flex cursor-pointer items-start gap-3 rounded-2xl border border-slate-200 p-4 hover:border-teal-400">
                 <input
                   type="radio"
                   name="paymentMethod"
@@ -356,6 +451,7 @@ const handleConfirmBooking = async () => {
                   </span>
                 </span>
               </label>
+              */}
 
               <label className="flex cursor-pointer items-start gap-3 rounded-2xl border border-slate-200 p-4 hover:border-teal-400">
                 <input
@@ -367,7 +463,7 @@ const handleConfirmBooking = async () => {
                 />
                 <span>
                   <span className="block font-bold text-slate-900">
-                    Pay with Internal Sandbox
+                    Pay with Sandbox Payment
                   </span>
                   <span className="block text-sm text-slate-500">
                     Complete payment inside this FYP app.
@@ -435,13 +531,19 @@ const handleConfirmBooking = async () => {
             disabled={submitting}
             className="mt-6 w-full rounded-2xl bg-blue-600 px-5 py-4 text-sm font-black text-white hover:bg-blue-700 disabled:opacity-60"
           >
+            {/*
             {submitting
               ? "Processing..."
               : guestForm.paymentMethod === "billplz_sandbox"
               ? "Continue to Billplz Sandbox"
               : guestForm.paymentMethod === "internal_sandbox"
               ? "Pay with Internal Sandbox"
-              : "Save Booking"}
+              : "Save Booking"}*/}
+              {submitting
+            ? "Processing..."
+            : guestForm.paymentMethod === "internal_sandbox"
+            ? "Confirm Sandbox Booking"
+            : "Save Booking"}
           </button>
 
           <p className="mt-4 text-xs leading-5 text-slate-400">

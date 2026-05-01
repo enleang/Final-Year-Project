@@ -1,4 +1,4 @@
-import { Link, useNavigate } from "react-router-dom";
+import { NavLink, Link, useNavigate } from "react-router-dom";
 
 function Navbar() {
   const navigate = useNavigate();
@@ -14,58 +14,78 @@ function Navbar() {
     navigate("/login");
   };
 
+  const navLinkClass = ({ isActive }) =>
+    `rounded-full px-4 py-2 text-sm font-bold transition ${
+      isActive
+        ? "bg-white text-teal-700 shadow-sm"
+        : "text-teal-50 hover:bg-white/15 hover:text-white"
+    }`;
+
   return (
-    <nav className="bg-teal-700 text-white shadow">
-      <div className="max-w-7xl mx-auto px-4 py-4 flex items-center justify-between">
-        <Link to="/" className="text-2xl font-bold">
-          Malaysia Tourism
+    <nav className="sticky top-0 z-[9000] border-b border-white/10 bg-teal-700/95 text-white shadow-md backdrop-blur">
+      <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3">
+        <Link to="/" className="flex items-center gap-3">
+          <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-white text-xl shadow-sm">
+            🧭
+          </div>
+
+          <div>
+            <p className="text-lg font-black leading-none">
+              Malaysia Tourism
+            </p>
+            <p className="mt-1 text-xs font-semibold text-teal-100">
+              Trip planner & booking simulation
+            </p>
+          </div>
         </Link>
 
-        <div className="flex items-center gap-6 text-sm font-medium">
-          <Link to="/" className="hover:text-teal-200">
-            Home
-          </Link>
+        <div className="flex items-center gap-2">
+          <NavLink to="/" className={navLinkClass}>
+            Explore
+          </NavLink>
 
-          <Link to="/itinerary" className="hover:text-teal-200">
-            My Itinerary
-          </Link>
-
-          <Link to="/trips" className="hover:text-teal-200">
+          <NavLink to="/trips" className={navLinkClass}>
             My Trips
-          </Link>
+          </NavLink>
 
           {user?.role === "admin" && (
-            <Link to="/admin/places" className="hover:text-teal-200">
+            <NavLink to="/admin/places" className={navLinkClass}>
               Admin
-            </Link>
+            </NavLink>
           )}
 
           {isGuest && (
-            <span className="rounded-full bg-amber-200 px-3 py-1 text-amber-900">
+            <span className="ml-2 rounded-full bg-amber-200 px-3 py-1 text-xs font-black text-amber-900">
               Guest Mode
             </span>
           )}
 
           {token && user && (
-            <span className="text-teal-100">
+            <span className="ml-2 hidden max-w-[180px] truncate text-sm font-semibold text-teal-100 lg:inline">
               Hi, {user.name || user.email}
             </span>
           )}
 
           {token || isGuest ? (
             <button
+              type="button"
               onClick={handleLogout}
-              className="rounded-lg bg-white px-4 py-2 text-teal-700 font-semibold hover:bg-teal-100"
+              className="ml-2 rounded-full bg-white px-4 py-2 text-sm font-black text-teal-700 shadow-sm transition hover:bg-teal-50"
             >
               Logout
             </button>
           ) : (
             <>
-              <Link to="/login" className="hover:text-teal-200">
+              <NavLink to="/login" className={navLinkClass}>
                 Login
-              </Link>
-
-              <Link to="/register" className="hover:text-teal-200">
+              </NavLink>
+{/*<Link to="/itinerary" className="hover:text-teal-200">
+            My Itinerary
+          </Link>*/}
+              <Link
+                to="/register"
+                className="rounded-full bg-white px-4 py-2 text-sm font-black text-teal-700 shadow-sm transition hover:bg-teal-50"
+              >
                 Register
               </Link>
             </>
