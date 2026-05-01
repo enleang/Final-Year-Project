@@ -21,7 +21,7 @@ function TripBookingSummary({ tripId }) {
             setLoading(true);
             setMessage("");
 
-            const res = await api.get(`/bookings/trip/${tripId}`);
+            const res = await api.get(`/activeBookings/trip/${tripId}`);
             setBookings(res.data);
         } catch (error) {
             setMessage(error.response?.data?.message || "Failed to load bookings.");
@@ -42,7 +42,7 @@ function TripBookingSummary({ tripId }) {
     if (!confirmCancel) return;
 
     try {
-      await api.patch(`/bookings/${bookingId}/cancel`);
+      await api.patch(`/activeBookings/${bookingId}/cancel`);
       setMessage("Booking cancelled.");
       fetchBookings();
     } catch (error) {
@@ -58,7 +58,7 @@ function TripBookingSummary({ tripId }) {
   if (!confirmPay) return;
 
   try {
-    const res = await api.post(`/bookings/${bookingId}/pay-billplz`);
+    const res = await api.post(`/activeBookings/${bookingId}/pay-billplz`);
 
     if (res.data.billUrl) {
       window.location.href = res.data.billUrl;
@@ -80,7 +80,7 @@ function TripBookingSummary({ tripId }) {
   if (!confirmPay) return;
 
   try {
-    await api.patch(`/bookings/${bookingId}/pay-sandbox`);
+    await api.patch(`/activeBookings/${bookingId}/pay-sandbox`);
     setMessage("Sandbox payment completed.");
     fetchBookings();
   } catch (error) {
@@ -88,20 +88,26 @@ function TripBookingSummary({ tripId }) {
   }
 };
 
+const activeBookings = bookings.filter((booking) => {
+  const status = String(booking.status || "").toLowerCase();
+
+  return status !== "cancelled" && status !== "canceled";
+});
+
   return (
     <section className="rounded-[2rem] border border-slate-200 bg-white p-6 shadow-sm">
       <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
         <div>
           <p className="text-sm font-bold uppercase tracking-wide text-teal-700">
-            Trip Bookings
+            Trip Hotel
           </p>
 
           <h2 className="mt-1 text-2xl font-black text-slate-900">
-            My Sandbox Booking Summary
+            Trip Hotel Booking
           </h2>
 
           <p className="mt-1 text-sm text-slate-500">
-            These bookings are simulation records saved for this trip.
+            Active hotel bookings saved for this trip.
           </p>
         </div>
 
@@ -124,7 +130,7 @@ function TripBookingSummary({ tripId }) {
         <div className="mt-5 rounded-3xl bg-slate-50 p-8 text-center text-sm font-semibold text-slate-500">
           Loading bookings...
         </div>
-      ) : bookings.length === 0 ? (
+      ) : activeBookings.length === 0 ? (
         <div className="mt-5 rounded-3xl bg-slate-50 p-8 text-center">
           <p className="text-3xl">🧾</p>
           <h3 className="mt-3 text-lg font-black text-slate-900">
@@ -137,7 +143,7 @@ function TripBookingSummary({ tripId }) {
         </div>
       ) : (
         <div className="mt-5 space-y-4">
-          {bookings.map((booking) => (
+          {activeBookings.map((booking) => (
             <article
               key={booking._id}
               className="rounded-3xl border border-slate-200 bg-slate-50 p-5"
@@ -261,9 +267,6 @@ function TripBookingSummary({ tripId }) {
                       Cancel Booking
                     </button>
                   )}
-                  
-                  
-                  
                 </div>
               </div>
             </article>

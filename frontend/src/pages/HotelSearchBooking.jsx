@@ -248,6 +248,35 @@ const getAvailableRoomsForGuests = (hotel, travelers) => {
   });
 };
 
+const isImageUrl = (value) => {
+  if (!value || typeof value !== "string") return false;
+
+  return (
+    value.startsWith("http://") ||
+    value.startsWith("https://") ||
+    value.startsWith("/") ||
+    value.startsWith("data:image")
+  );
+};
+
+const getHotelImage = (hotel) => {
+  const possibleImage =
+    hotel.imageUrl ||
+    hotel.images?.[0]?.url ||
+    hotel.images?.[0]?.path ||
+    hotel.image;
+
+  return isImageUrl(possibleImage) ? possibleImage : "";
+};
+
+const getHotelEmoji = (hotel) => {
+  if (hotel.image && !isImageUrl(hotel.image)) {
+    return hotel.image;
+  }
+
+  return "🏨";
+};
+
 const getDestinationInfo = (where) => {
   const keyword = where.trim().toLowerCase();
 
@@ -731,7 +760,8 @@ function HotelSearchBooking() {
       {/* =====================================================
           FILTERS + RESULTS
       ====================================================== */}
-      <section className="mt-6 grid gap-6 xl:grid-cols-[260px_1fr_420px]">
+      <section className="mt-6 grid gap-6 xl:grid-cols-[260px_1fr]">   
+
         <aside className="h-fit rounded-[1.7rem] border border-slate-200 bg-white p-5 shadow-sm">
           <h2 className="text-lg font-black text-slate-900">Filter stays</h2>
 
@@ -822,105 +852,113 @@ function HotelSearchBooking() {
                     key={hotel.id}
                     className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm transition hover:shadow-lg"
                 >
-                    <div className="grid gap-0 md:grid-cols-[230px_1fr_230px]">
+                    <div className="grid gap-0 md:grid-cols-[280px_1fr_240px]">
                     {/* Hotel image */}
-                    <div className="relative flex min-h-[220px] items-center justify-center overflow-hidden bg-gradient-to-br from-teal-50 to-cyan-50">
-                        {hotel.image && String(hotel.image).startsWith("http") ? (
+                    <div className="relative flex min-h-[240px] items-center justify-center overflow-hidden bg-slate-100">
+                      {getHotelImage(hotel) ? (
                         <img
-                            src={hotel.image}
-                            alt={hotel.name}
-                            className="h-full min-h-[220px] w-full object-cover"
+                          src={getHotelImage(hotel)}
+                          alt={hotel.name}
+                          className="h-full min-h-[240px] w-full object-cover transition duration-300 hover:scale-105"
                         />
-                        ) : (
-                        <span className="text-7xl">{hotel.image || "🏨"}</span>
-                        )}
+                      ) : (
+                        <div className="flex h-full min-h-[240px] w-full flex-col items-center justify-center bg-gradient-to-br from-slate-100 via-slate-50 to-slate-200 px-6 text-center">
+                          <div className="flex h-16 w-16 items-center justify-center rounded-full bg-white text-3xl shadow-sm">
+                            {getHotelEmoji(hotel)}
+                          </div>
 
-                        <span className="absolute left-4 top-4 rounded-full bg-white/90 px-3 py-1 text-xs font-black text-slate-700 shadow-sm">
+                          <p className="mt-4 text-sm font-black text-slate-700">
+                            Picture unavailable
+                          </p>
+
+                          <p className="mt-1 text-xs leading-5 text-slate-500">
+                            No hotel image is available for this listing.
+                          </p>
+                        </div>
+                      )}
+
+                      <span className="absolute left-4 top-4 rounded-full bg-white/95 px-3 py-1 text-xs font-black text-slate-700 shadow-sm">
                         {hotel.source === "hotelbeds_test" ? "Hotelbeds Test" : "Sandbox"}
-                        </span>
+                      </span>
                     </div>
 
                     {/* Hotel information */}
                     <div className="p-5">
-                        <div className="flex flex-wrap items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <h3 className="text-2xl font-black text-slate-900">
-                            {hotel.name}
+                          {hotel.name}
                         </h3>
 
-                        <span className="rounded-full bg-teal-50 px-3 py-1 text-xs font-black text-teal-700">
-                            {hotel.type || "Hotel"}
+                        <span className="rounded-full bg-blue-50 px-3 py-1 text-xs font-black text-blue-700">
+                          {hotel.hotelClass || 4}-star
                         </span>
-                        </div>
 
-                        <p className="mt-2 text-sm font-semibold text-slate-600">
+                        <span className="rounded-full bg-teal-50 px-3 py-1 text-xs font-black text-teal-700">
+                          {hotel.type || "Hotel"}
+                        </span>
+                      </div>
+
+                      <p className="mt-2 text-sm font-semibold text-slate-600">
                         📍 {hotel.address?.full || hotel.location || `${hotel.area}, ${hotel.state}`}
-                        </p>
+                      </p>
 
-                        <p className="mt-1 text-xs font-semibold text-slate-400">
-                        {hotel.hotelClass || 4}-star hotel · {hotel.area || hotel.state}
-                        </p>
+                      <p className="mt-4 line-clamp-2 text-sm leading-6 text-slate-600">
+                        {hotel.description || "Hotel description is currently unavailable."}
+                      </p>
 
-                        <p className="mt-4 line-clamp-3 text-sm leading-6 text-slate-600">
-                        {hotel.description}
-                        </p>
-
-                        <div className="mt-4 flex flex-wrap gap-2">
-                        {(hotel.facilities || []).slice(0, 6).map((facility) => (
-                            <span
+                      <div className="mt-4 flex flex-wrap gap-2">
+                        {(hotel.facilities || []).slice(0, 5).map((facility) => (
+                          <span
                             key={facility}
                             className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-600"
-                            >
+                          >
                             {facility}
-                            </span>
+                          </span>
                         ))}
-                        </div>
+                      </div>
 
-                        <div className="mt-5 rounded-2xl bg-amber-50 px-4 py-3 text-xs font-semibold text-amber-700">
-                        This is a sandbox booking flow. No real reservation will be made.
-                        </div>
+                      <div className="mt-5 grid gap-2 text-xs font-bold text-emerald-700">
+                        <p>✓ Sandbox booking only — no real reservation made</p>
+                        <p>✓ Free cancellation simulation available</p>
+                      </div>
                     </div>
 
                     {/* Price / action box */}
-                    <div className="border-t border-slate-100 p-5 md:border-l md:border-t-0">
-                        <div className="flex items-center gap-2 md:justify-end">
-                        <span className="rounded-xl bg-teal-700 px-3 py-2 text-sm font-black text-white">
-                            {hotel.hotelClass || hotel.rating || 4}★
-                        </span>
-
-                        <div>
-                            <p className="text-xs font-black text-slate-900">
-                            Hotel Class
-                            </p>
-                            <p className="text-xs text-slate-400">
-                            Category data
-                            </p>
+                    <div className="flex flex-col justify-between border-t border-slate-100 p-5 md:border-l md:border-t-0">
+                      <div className="md:text-right">
+                        <div className="inline-flex items-center gap-2 rounded-2xl bg-blue-50 px-3 py-2">
+                          <span className="rounded-lg bg-blue-700 px-2 py-1 text-sm font-black text-white">
+                            {Number(hotel.rating || 4.3).toFixed(1)}★
+                          </span>
+                          <div className="text-left">
+                            <p className="text-xs font-black text-blue-800">Very good</p>
+                            <p className="text-[11px] text-blue-500">Sandbox rating</p>
+                          </div>
                         </div>
-                        </div>
+                      </div>
 
-                        <div className="mt-8 md:text-right">
-                        <p className="text-sm font-semibold text-slate-400">
-                            Starting from
-                        </p>
+                      <div className="mt-8 md:text-right">
+                        <p className="text-xs font-bold text-slate-400">Starting from</p>
 
-                        <p className="text-3xl font-black text-slate-900">
-                            RM {getLowestRoomPrice(hotel)}
+                        <p className="mt-1 text-3xl font-black text-slate-900">
+                          RM {getLowestRoomPrice(hotel)}
                         </p>
 
                         <p className="mt-1 text-xs font-semibold text-slate-400">
-                            per night · room options available
+                          per night, before sandbox taxes/fees
                         </p>
 
                         <button
-                            type="button"
-                            onClick={() => {
+                          type="button"
+                          onClick={() => {
                             setModalMessage("");
                             setSelectedHotel(hotel);
-                            }}
-                            className="mt-5 w-full rounded-2xl bg-orange-500 px-5 py-3 text-sm font-black text-white transition hover:bg-orange-600"
+                          }}
+                          className="mt-5 w-full rounded-2xl bg-orange-500 px-5 py-3 text-sm font-black text-white shadow-sm transition hover:bg-orange-600"
                         >
-                            View Rooms
+                          View Rooms
                         </button>
-                        </div>
+                      </div>
                     </div>
                     </div>
                 </article>
@@ -928,6 +966,8 @@ function HotelSearchBooking() {
             </div>
           )}
         </main>
+      </section>
+
         <HotelMapPanel
             hotels={filteredHotels}
             onSelectHotel={(hotel) => {
@@ -935,7 +975,6 @@ function HotelSearchBooking() {
                 setSelectedHotel(hotel);
             }}
         />
-      </section>
 
       {/* =====================================================
           ROOM SELECTION MODAL
