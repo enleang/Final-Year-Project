@@ -575,6 +575,77 @@ function HotelSearchBooking() {
      SAVE SELECTED ROOM AS SANDBOX BOOKING
   ========================================================= */
 
+  const saveHotelToTrip = async (room) => {
+  setModalMessage("");
+
+  if (!checkIn || !checkOut) {
+    setModalMessage("Please select check-in and check-out dates first.");
+    return;
+  }
+
+  if (new Date(checkOut) <= new Date(checkIn)) {
+    setModalMessage("Check-out date must be after check-in date.");
+    return;
+  }
+
+  if (Number(travelers || 1) > Number(room.maxGuests || 1)) {
+    setModalMessage(`This room only supports up to ${room.maxGuests} guest(s).`);
+    return;
+  }
+
+  if (Number(rooms || 1) > Number(room.availableRooms || 1)) {
+    setModalMessage(
+      `Only ${room.availableRooms} room(s) available for this room type.`
+    );
+    return;
+  }
+
+  try {
+    await api.post("/bookings", {
+      tripId,
+      type: "hotel",
+      itemName: `${selectedHotel.name} - ${room.name}`,
+      location:
+        selectedHotel.address?.full ||
+        selectedHotel.location ||
+        selectedHotel.area ||
+        "",
+      startDate: checkIn,
+      endDate: checkOut,
+      guests: Number(travelers || 1),
+      rooms: Number(rooms || 1),
+      pricePerUnit: Number(room.pricePerNight || 0),
+
+      guestInfo: {
+        givenName: "",
+        surname: "",
+        nationality: "",
+        email: "",
+        phone: "",
+      },
+
+      specialRequest: {
+        liftPreference: "",
+        note: "",
+      },
+    });
+
+    window.alert("Hotel saved to your trip.");
+
+    setSelectedHotel(null);
+
+    navigate(`/trips/${tripId}`, {
+      state: {
+        bookingMessage: "Hotel saved to your trip.",
+      },
+    });
+  } catch (error) {
+    setModalMessage(
+      error.response?.data?.message || "Failed to save hotel to trip."
+    );
+  }
+};
+
   const openCheckout = (room, mode) => {
   setModalMessage("");
 
@@ -1134,12 +1205,12 @@ function HotelSearchBooking() {
                                 onClick={() => openCheckout(room, "reserve")}
                                 className="w-full rounded-2xl bg-blue-600 px-5 py-3 text-sm font-black text-white transition hover:bg-blue-700"
                               >
-                                Reserve
+                                Continue to Checkout
                               </button>
 
                               <button
                                 type="button"
-                                onClick={() => openCheckout(room, "cart")}
+                                onClick={() => saveHotelToTrip(room)}
                                 className="w-full rounded-2xl bg-orange-500 px-5 py-3 text-sm font-black text-white transition hover:bg-orange-600"
                               >
                                 Add to Cart

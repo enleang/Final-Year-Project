@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
-import { useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useNavigate, useParams } from "react-router-dom";
 import api from "../services/api";
 
 const formatDate = (value) => {
@@ -25,70 +25,39 @@ const getNights = (startDate, endDate) => {
 
 function BookingReceipt() {
   const { tripId, bookingId } = useParams();
-  const [searchParams] = useSearchParams();
   const navigate = useNavigate();
 
   const [booking, setBooking] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [confirmingPayment, setConfirmingPayment] = useState(false);
   const [message, setMessage] = useState("");
 
-  const paymentSuccess = searchParams.get("payment") === "success";
+  const fetchBooking = useCallback(async () => {
+  try {
+    setLoading(true);
+    setMessage("");
 
-  const fetchBooking = async () => {
-    try {
-      setLoading(true);
-      setMessage("");
+    const res = await api.get(`/bookings/trip/${tripId}`);
 
-      const res = await api.get(`/bookings/trip/${tripId}`);
-      const foundBooking = (res.data || []).find(
-        (item) => item._id === bookingId
-      );
+    const foundBooking = (res.data || []).find(
+      (item) => item._id === bookingId
+    );
 
-      if (!foundBooking) {
-        setMessage("Booking record not found.");
-        return;
-      }
-
-      setBooking(foundBooking);
-    } catch (error) {
-      setMessage(error.response?.data?.message || "Failed to load booking.");
-    } finally {
-      setLoading(false);
+    if (!foundBooking) {
+      setMessage("Booking record not found.");
+      return;
     }
-  };
+
+    setBooking(foundBooking);
+  } catch (error) {
+    setMessage(error.response?.data?.message || "Failed to load booking.");
+  } finally {
+    setLoading(false);
+  }
+}, [tripId, bookingId]);
 
   useEffect(() => {
     fetchBooking();
-  }, [tripId, bookingId]);
-
-  useEffect(() => {
-    const confirmPaymentAfterRedirect = async () => {
-      if (!paymentSuccess || !booking) return;
-
-      if (booking.paymentStatus === "paid_simulated") return;
-      if (booking.status === "cancelled") return;
-
-      try {
-        setConfirmingPayment(true);
-
-        await api.patch(`/bookings/${bookingId}/pay-sandbox`);
-
-        setMessage("Payment confirmed after Billplz sandbox redirect.");
-
-        await fetchBooking();
-      } catch (error) {
-        setMessage(
-          error.response?.data?.message ||
-            "Payment completed on Billplz, but failed to update local booking status."
-        );
-      } finally {
-        setConfirmingPayment(false);
-      }
-    };
-
-    confirmPaymentAfterRedirect();
-  }, [paymentSuccess, booking, bookingId]);
+  }, [fetchBooking]);
 
   const nights = useMemo(() => {
     if (!booking) return 1;
@@ -129,13 +98,77 @@ function BookingReceipt() {
     );
   }
 
+  const isPaid = booking.paymentStatus === "paid_simulated";
+
+  if (!isPaid) {
+    return (
+      <div className="mx-auto max-w-4xl py-10">
+        <div className="rounded-3xl bg-white p-8 text-center shadow-sm">
+          <p className="text-4xl">🏨</p>
+
+          <h1 className="mt-3 text-2xl font-black text-slate-900">
+            Hotel Saved
+          </h1>
+
+          <p className="mt-2 text-sm text-slate-500">
+            This hotel is saved to your trip but sandbox payment has not been
+            confirmed yet.
+          </p>
+
+          <div className="mt-6 rounded-2xl bg-slate-50 px-4 py-3 text-left">
+            <p className="text-sm font-black text-slate-900">
+              {booking.itemName}
+            </p>
+            <p className="mt-1 text-sm text-slate-500">
+              {formatDate(booking.startDate)} → {formatDate(booking.endDate)}
+            </p>
+            <p className="mt-1 text-sm font-bold text-slate-700">
+              RM {Number(booking.totalPrice || 0).toFixed(2)}
+            </p>
+          </div>
+
+          <div className="mt-6 flex flex-col justify-center gap-3 sm:flex-row">
+            <button
+              type="button"
+              onClick={async () => {
+                try {
+                  await api.patch(`/bookings/${booking._id}/pay-sandbox`);
+                  window.alert("Sandbox payment successful.");
+                  await fetchBooking();
+                } catch (error) {
+                  setMessage(
+                    error.response?.data?.message ||
+                      "Failed to confirm sandbox payment."
+                  );
+                }
+              }}
+              className="rounded-2xl bg-teal-700 px-5 py-3 text-sm font-black text-white hover:bg-teal-800"
+            >
+              Confirm Sandbox Payment
+            </button>
+
+            <button
+              type="button"
+              onClick={() => navigate(`/trips/${tripId}`)}
+              className="rounded-2xl bg-slate-100 px-5 py-3 text-sm font-black text-slate-700 hover:bg-slate-200"
+            >
+              Back to Trip
+            </button>
+          </div>
+
+          {message && (
+            <p className="mt-4 text-sm font-semibold text-amber-700">
+              {message}
+            </p>
+          )}
+        </div>
+      </div>
+    );
+  }
+
   const guestName = `${booking.guestInfo?.givenName || ""} ${
     booking.guestInfo?.surname || ""
   }`.trim();
-
-  const isPaid = booking.paymentStatus === "paid_simulated";
-  const isPending = booking.paymentStatus === "pending";
-  const isUnpaid = booking.paymentStatus === "simulation_only";
 
   return (
     <div className="mx-auto max-w-5xl space-y-6 py-8">
@@ -148,49 +181,21 @@ function BookingReceipt() {
       </button>
 
       <section className="overflow-hidden rounded-[2rem] border border-slate-200 bg-white shadow-sm">
-        <div
-          className={`px-6 py-6 text-white ${
-            isPaid
-              ? "bg-gradient-to-br from-emerald-600 to-teal-700"
-              : isPending
-              ? "bg-gradient-to-br from-amber-500 to-orange-600"
-              : "bg-gradient-to-br from-slate-700 to-slate-900"
-          }`}
-        >
+        <div className="bg-gradient-to-br from-emerald-600 to-teal-700 px-6 py-6 text-white">
           <p className="text-sm font-black uppercase tracking-wide opacity-90">
-            Hotel Booking
+            Hotel Booking Receipt
           </p>
 
-          <h1 className="mt-2 text-3xl font-black">
-            {isPaid
-              ? "Payment Receipt"
-              : isPending
-              ? "Payment Pending"
-              : "Booking Details"}
-          </h1>
+          <h1 className="mt-2 text-3xl font-black">Payment Receipt</h1>
 
           <p className="mt-2 text-sm opacity-90">
-            {isPaid
-              ? "Your sandbox payment has been completed."
-              : isPending
-              ? "Your payment is waiting for confirmation."
-              : "This booking is saved but has not been paid yet."}
+            Your sandbox payment has been completed. This receipt is generated
+            for FYP demonstration only.
           </p>
-
-          <p className="text-sm font-black uppercase tracking-wide opacity-90">
-            {isPaid ? "Hotel Booking Receipt" : "Hotel Room Review"}
-          </p>
-
         </div>
 
         <div className="grid gap-6 p-6 lg:grid-cols-[1fr_320px]">
           <main className="space-y-5">
-            {confirmingPayment && (
-              <div className="rounded-2xl bg-blue-50 px-4 py-3 text-sm font-bold text-blue-700">
-                Confirming payment after Billplz redirect...
-              </div>
-            )}
-
             {message && (
               <div className="rounded-2xl bg-amber-100 px-4 py-3 text-sm font-bold text-amber-800">
                 {message}
@@ -211,25 +216,19 @@ function BookingReceipt() {
                   {booking.type === "hotel" ? "Hotel" : "Theme Park"}
                 </span>
 
-                <span
-                  className={`rounded-full px-3 py-1 text-xs font-black uppercase ${
-                    isPaid
-                      ? "bg-emerald-100 text-emerald-700"
-                      : "bg-amber-100 text-amber-700"
-                  }`}
-                >
-                  {booking.paymentStatus}
+                <span className="rounded-full bg-emerald-100 px-3 py-1 text-xs font-black uppercase text-emerald-700">
+                  Paid
                 </span>
 
                 <span className="rounded-full bg-blue-100 px-3 py-1 text-xs font-black uppercase text-blue-700">
-                  {booking.paymentProvider}
+                  {String(booking.paymentProvider || "-").replaceAll("_", " ")}
                 </span>
               </div>
             </div>
 
             <div className="grid gap-4 sm:grid-cols-2">
               <InfoCard label="Reference No." value={booking.referenceNo} />
-              <InfoCard label="Status" value={booking.status} />
+              <InfoCard label="Status" value="Confirmed" />
               <InfoCard label="Check-in" value={formatDate(booking.startDate)} />
               <InfoCard label="Check-out" value={formatDate(booking.endDate)} />
               <InfoCard label="Nights" value={`${nights} night(s)`} />
@@ -295,8 +294,8 @@ function BookingReceipt() {
                 <p className="text-xs font-black uppercase text-slate-400">
                   Payment Provider
                 </p>
-                <p className="mt-1 font-bold text-slate-800">
-                  {booking.paymentProvider}
+                <p className="mt-1 font-bold capitalize text-slate-800">
+                  {String(booking.paymentProvider || "-").replaceAll("_", " ")}
                 </p>
               </div>
 
@@ -304,21 +303,7 @@ function BookingReceipt() {
                 <p className="text-xs font-black uppercase text-slate-400">
                   Payment Status
                 </p>
-                <p
-                  className={`mt-1 font-black ${
-                    isPaid
-                      ? "text-emerald-700"
-                      : isPending
-                      ? "text-amber-700"
-                      : "text-slate-700"
-                  }`}
-                >
-                  {isPaid
-                    ? "Paid"
-                    : isPending
-                    ? "Pending Payment"
-                    : "Unpaid"}
-                </p>
+                <p className="mt-1 font-black text-emerald-700">Paid</p>
               </div>
 
               {booking.billplzBillId && (

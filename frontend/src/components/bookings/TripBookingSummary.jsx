@@ -13,13 +13,10 @@ const formatDate = (dateValue) => {
 };
 
 const formatPaymentStatus = (status) => {
-  if (!status) return "Unknown";
-
   if (status === "paid_simulated") return "Paid";
-  if (status === "simulation_only") return "Unpaid";
-  if (status === "pending") return "Pending";
+  if (status === "simulation_only") return "Saved Hotel";
 
-  return status.replaceAll("_", " ");
+  return "Saved Hotel";
 };
 
 function TripBookingSummary({ tripId }) {
@@ -50,63 +47,38 @@ function TripBookingSummary({ tripId }) {
   }, [tripId, fetchBookings]);
 
   const handleCancelBooking = async (bookingId) => {
-    const confirmCancel = window.confirm("Cancel this sandbox booking?");
+    const confirmCancel = window.confirm("Remove this saved hotel booking?");
 
     if (!confirmCancel) return;
 
     try {
       await api.patch(`/bookings/${bookingId}/cancel`);
-      setMessage("Booking cancelled.");
+      setMessage("Hotel booking removed.");
       await fetchBookings();
     } catch (error) {
-      setMessage(error.response?.data?.message || "Failed to cancel booking.");
+      setMessage(error.response?.data?.message || "Failed to remove booking.");
     }
   };
 
   const handleSandboxPayment = async (bookingId) => {
     const confirmPay = window.confirm(
-      "Proceed with sandbox payment? No real money will be charged."
+      "Confirm sandbox payment? No real money will be charged."
     );
 
     if (!confirmPay) return;
 
     try {
       await api.patch(`/bookings/${bookingId}/pay-sandbox`);
-      setMessage("Sandbox payment completed.");
+
+      window.alert("Sandbox payment successful. Receipt is ready.");
+
       await fetchBookings();
+
+      navigate(`/trips/${tripId}/bookings/${bookingId}`);
     } catch (error) {
       setMessage(error.response?.data?.message || "Failed to complete payment.");
     }
   };
-
-  /*
-    Billplz is temporarily disabled because the app is currently using
-    internal sandbox payment only.
-
-    Keep this function if you want to enable Billplz again later.
-
-  const handleBillplzPayment = async (bookingId) => {
-    const confirmPay = window.confirm(
-      "Proceed to Billplz sandbox payment? No real money will be charged."
-    );
-
-    if (!confirmPay) return;
-
-    try {
-      const res = await api.post(`/bookings/${bookingId}/pay-billplz`);
-
-      if (res.data.billUrl) {
-        window.location.href = res.data.billUrl;
-      } else {
-        setMessage("Billplz bill created, but payment URL was not returned.");
-      }
-    } catch (error) {
-      setMessage(
-        error.response?.data?.message || "Failed to create Billplz payment."
-      );
-    }
-  };
-  */
 
   const activeBookings = bookings.filter((booking) => {
     const status = String(booking.status || "").toLowerCase();
@@ -126,7 +98,7 @@ function TripBookingSummary({ tripId }) {
           </h2>
 
           <p className="mt-1 text-sm text-slate-500">
-            Active hotel bookings saved for this trip.
+            Saved hotel rooms and confirmed sandbox hotel bookings for this trip.
           </p>
         </div>
 
@@ -154,11 +126,11 @@ function TripBookingSummary({ tripId }) {
           <p className="text-3xl">🏨</p>
 
           <h3 className="mt-3 text-lg font-black text-slate-900">
-            No saved hotel booking yet
+            No saved hotel yet
           </h3>
 
           <p className="mt-1 text-sm text-slate-500">
-            Save a room for later or confirm a sandbox booking from the hotel page.
+            Save a hotel room or confirm a sandbox booking from the hotel page.
           </p>
 
           <button
@@ -187,14 +159,10 @@ function TripBookingSummary({ tripId }) {
                         {isHotel ? "Hotel" : "Theme Park"}
                       </span>
 
-                      <span
-                        className={`rounded-full px-3 py-1 text-xs font-black uppercase ${
-                          booking.status === "confirmed"
-                            ? "bg-emerald-100 text-emerald-700"
-                            : "bg-rose-100 text-rose-700"
-                        }`}
-                      >
-                        {booking.status}
+                      <span className="rounded-full bg-emerald-100 px-3 py-1 text-xs font-black uppercase text-emerald-700">
+                        {booking.status === "confirmed"
+                          ? "Active Booking"
+                          : booking.status}
                       </span>
 
                       <span
@@ -292,46 +260,32 @@ function TripBookingSummary({ tripId }) {
                       Sandbox simulation
                     </p>
 
-                    <button
-                      type="button"
-                      onClick={() =>
-                        navigate(`/trips/${tripId}/bookings/${booking._id}`)
-                      }
-                      className="mt-4 w-full rounded-2xl bg-slate-900 px-4 py-3 text-sm font-black text-white hover:bg-slate-700"
-                    >
-                      {isPaid ? "View Receipt" : "View Booking Details"}
-                    </button>
-
-                    {!isPaid && (
+                    {isPaid ? (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          navigate(`/trips/${tripId}/bookings/${booking._id}`)
+                        }
+                        className="mt-4 w-full rounded-2xl bg-slate-900 px-4 py-3 text-sm font-black text-white hover:bg-slate-700"
+                      >
+                        View Receipt
+                      </button>
+                    ) : (
                       <button
                         type="button"
                         onClick={() => handleSandboxPayment(booking._id)}
-                        className="mt-3 w-full rounded-2xl bg-teal-600 px-4 py-3 text-sm font-black text-white hover:bg-teal-700"
+                        className="mt-4 w-full rounded-2xl bg-teal-600 px-4 py-3 text-sm font-black text-white hover:bg-teal-700"
                       >
-                        Pay Sandbox
+                        Confirm Sandbox Payment
                       </button>
                     )}
-
-                    {/*
-                    Billplz is temporarily hidden. Enable later if needed.
-
-                    {!isPaid && (
-                      <button
-                        type="button"
-                        onClick={() => handleBillplzPayment(booking._id)}
-                        className="mt-3 w-full rounded-2xl bg-blue-600 px-4 py-3 text-sm font-black text-white hover:bg-blue-700"
-                      >
-                        Pay with Billplz Sandbox
-                      </button>
-                    )}
-                    */}
 
                     <button
                       type="button"
                       onClick={() => handleCancelBooking(booking._id)}
                       className="mt-3 w-full rounded-2xl bg-rose-50 px-4 py-3 text-sm font-black text-rose-600 hover:bg-rose-100"
                     >
-                      Cancel Booking
+                      Remove Hotel
                     </button>
                   </div>
                 </div>
