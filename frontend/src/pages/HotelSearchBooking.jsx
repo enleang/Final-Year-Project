@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import api from "../services/api";
+import HotelMapPanel from "../components/bookings/HotelMapPanel";
 
 /* =========================================================
    INTERNAL SANDBOX HOTEL DATA
@@ -391,7 +392,6 @@ function HotelSearchBooking() {
   const [selectedHotel, setSelectedHotel] = useState(null);
   const [message, setMessage] = useState("");
   const [modalMessage, setModalMessage] = useState("");
-  const [bookingHotelId, setBookingHotelId] = useState("");
 
   const nights = getNights(checkIn, checkOut);
 
@@ -409,12 +409,12 @@ function HotelSearchBooking() {
       const keyword = where.trim().toLowerCase();
 
       const matchesKeyword =
-        useHotelbedsData ||
         !keyword ||
         hotel.name?.toLowerCase().includes(keyword) ||
         hotel.state?.toLowerCase().includes(keyword) ||
         hotel.area?.toLowerCase().includes(keyword) ||
-        hotel.location?.toLowerCase().includes(keyword);
+        hotel.location?.toLowerCase().includes(keyword) ||
+        hotel.address?.full?.toLowerCase().includes(keyword);
 
       const matchesState =
         selectedState === "All" || hotel.state === selectedState;
@@ -450,7 +450,7 @@ function HotelSearchBooking() {
     }
 
     return result;
-  }, [where, selectedState, sortBy, hotelDataSource, useHotelbedsData]);
+  }, [where, selectedState, sortBy, hotelDataSource]);
 
   /* =========================================================
      HOTELBEDS SEARCH
@@ -545,67 +545,46 @@ function HotelSearchBooking() {
   /* =========================================================
      SAVE SELECTED ROOM AS SANDBOX BOOKING
   ========================================================= */
-  const handleBookRoom = async (hotel, room) => {
-    setMessage("");
-    setModalMessage("");
 
-    if (!checkIn || !checkOut) {
-      setModalMessage(
-        "Please select check-in and check-out dates before choosing a room."
-      );
-      return;
-    }
+  const openCheckout = (room, mode) => {
+  setModalMessage("");
 
-    if (new Date(checkOut) <= new Date(checkIn)) {
-      setModalMessage("Check-out date must be after check-in date.");
-      return;
-    }
+  if (!checkIn || !checkOut) {
+    setModalMessage(
+      "Please select check-in and check-out dates before choosing a room."
+    );
+    return;
+  }
 
-    if (Number(travelers || 1) > Number(room.maxGuests || 1)) {
-      setModalMessage(`This room only supports up to ${room.maxGuests} guest(s).`);
-      return;
-    }
+  if (new Date(checkOut) <= new Date(checkIn)) {
+    setModalMessage("Check-out date must be after check-in date.");
+    return;
+  }
 
-    if (Number(rooms || 1) > Number(room.availableRooms || 1)) {
-      setModalMessage(
-        `Only ${room.availableRooms} room(s) available for this room type.`
-      );
-      return;
-    }
+  if (Number(travelers || 1) > Number(room.maxGuests || 1)) {
+    setModalMessage(`This room only supports up to ${room.maxGuests} guest(s).`);
+    return;
+  }
 
-    try {
-      setBookingHotelId(room.id);
+  if (Number(rooms || 1) > Number(room.availableRooms || 1)) {
+    setModalMessage(
+      `Only ${room.availableRooms} room(s) available for this room type.`
+    );
+    return;
+  }
 
-      await api.post("/bookings", {
-        tripId,
-        type: "hotel",
-        itemName: `${hotel.name} - ${room.name}`,
-        location: hotel.location,
-        startDate: checkIn,
-        endDate: checkOut,
-
-        /*
-          If your backend already supports rooms field, use:
-          guests: Number(travelers || 1),
-          rooms: Number(rooms || 1),
-
-          If your backend still calculates total by guests, this keeps price correct:
-        */
-        guests: Number(rooms || 1),
-
-        pricePerUnit: Number(room.pricePerNight || 0),
-      });
-
-      setSelectedHotel(null);
-      setMessage(`${room.name} at ${hotel.name} has been added to your trip bookings.`);
-    } catch (error) {
-      setModalMessage(
-        error.response?.data?.message || "Failed to create room booking."
-      );
-    } finally {
-      setBookingHotelId("");
-    }
-  };
+  navigate(`/trips/${tripId}/bookings/hotels/checkout`, {
+    state: {
+      hotel: selectedHotel,
+      room,
+      checkIn,
+      checkOut,
+      rooms,
+      travelers,
+      mode,
+    },
+  });
+};
 
   return (
     <div className="min-h-screen bg-slate-100">
@@ -718,39 +697,41 @@ function HotelSearchBooking() {
 
           <div className="mt-4 flex flex-wrap gap-3">
             <button
-              type="button"
-              onClick={handleSearchHotelbeds}
-              disabled={searchingHotelbeds}
-              className="rounded-2xl bg-teal-700 px-5 py-3 text-sm font-black text-white hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-60"
+                type="button"
+                onClick={handleSearchHotelbeds}
+                disabled={searchingHotelbeds}
+                className="rounded-2xl bg-teal-700 px-5 py-3 text-sm font-black text-white hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-60"
             >
-              {searchingHotelbeds ? "Searching Hotelbeds..." : "Search Hotelbeds Test API"}
+                {searchingHotelbeds
+                ? "Searching Hotelbeds..."
+                : "Search Hotelbeds Test API"}
             </button>
 
             <button
-              type="button"
-              onClick={handleUseInternalSandbox}
-              className="rounded-2xl bg-slate-100 px-5 py-3 text-sm font-black text-slate-700 hover:bg-slate-200"
+                type="button"
+                onClick={handleUseInternalSandbox}
+                className="rounded-2xl bg-slate-100 px-5 py-3 text-sm font-black text-slate-700 hover:bg-slate-200"
             >
-              Use Internal Sandbox Data
+                Use Internal Sandbox Data
             </button>
 
             <span
-              className={`rounded-2xl px-5 py-3 text-sm font-black ${
+                className={`rounded-2xl px-5 py-3 text-sm font-black ${
                 useHotelbedsData
-                  ? "bg-blue-50 text-blue-700"
-                  : "bg-amber-50 text-amber-700"
-              }`}
+                    ? "bg-blue-50 text-blue-700"
+                    : "bg-amber-50 text-amber-700"
+                }`}
             >
-              Source: {useHotelbedsData ? "Hotelbeds Test API" : "Internal Sandbox"}
+                Source: {useHotelbedsData ? "Hotelbeds Test API" : "Internal Sandbox"}
             </span>
-          </div>
+            </div>
         </div>
       </section>
 
       {/* =====================================================
           FILTERS + RESULTS
       ====================================================== */}
-      <section className="mt-6 grid gap-6 lg:grid-cols-[260px_1fr]">
+      <section className="mt-6 grid gap-6 xl:grid-cols-[260px_1fr_420px]">
         <aside className="h-fit rounded-[1.7rem] border border-slate-200 bg-white p-5 shadow-sm">
           <h2 className="text-lg font-black text-slate-900">Filter stays</h2>
 
@@ -947,6 +928,13 @@ function HotelSearchBooking() {
             </div>
           )}
         </main>
+        <HotelMapPanel
+            hotels={filteredHotels}
+            onSelectHotel={(hotel) => {
+                setModalMessage("");
+                setSelectedHotel(hotel);
+            }}
+        />
       </section>
 
       {/* =====================================================
@@ -1102,14 +1090,19 @@ function HotelSearchBooking() {
                             </p>
 
                             <button
-                              type="button"
-                              onClick={() => handleBookRoom(selectedHotel, room)}
-                              disabled={bookingHotelId === room.id}
-                              className="mt-4 w-full rounded-2xl bg-orange-500 px-5 py-3 text-sm font-black text-white transition hover:bg-orange-600 disabled:cursor-not-allowed disabled:opacity-60"
+                                type="button"
+                                onClick={() => openCheckout(room, "reserve")}
+                                className="w-full rounded-2xl bg-blue-600 px-5 py-3 text-sm font-black text-white transition hover:bg-blue-700"
                             >
-                              {bookingHotelId === room.id
-                                ? "Booking..."
-                                : "Select Room"}
+                                Reserve
+                            </button>
+
+                            <button
+                                type="button"
+                                onClick={() => openCheckout(room, "cart")}
+                                className="w-full rounded-2xl bg-orange-500 px-5 py-3 text-sm font-black text-white transition hover:bg-orange-600"
+                            >
+                                Add to Cart
                             </button>
                           </div>
                         </div>

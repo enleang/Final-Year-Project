@@ -12,6 +12,7 @@ import Trips from "./pages/Trips";
 import TripDetail from "./pages/TripDetail";
 import HotelSearchBooking from "./pages/HotelSearchBooking";
 // import ThemeParkSearchBooking from "./pages/ThemeParkSearchBooking";
+import HotelCheckout from "./pages/HotelCheckout";
 
 function App() {
   return (
@@ -57,6 +58,11 @@ function App() {
 
           {/* Admin */}
           <Route path="/admin/places" element={<AdminPlaces />} />
+
+          <Route
+            path="/trips/:tripId/bookings/hotels/checkout"
+            element={<HotelCheckout />}
+          />
         </Routes>
       </main>
     </div>

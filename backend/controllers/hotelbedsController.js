@@ -1,6 +1,12 @@
 const axios = require("axios");
 const crypto = require("crypto");
 
+/* =========================================================
+   HOTELBEDS AUTH HEADERS
+   Hotelbeds needs:
+   - Api-key
+   - X-Signature = SHA256(API_KEY + SECRET + timestamp)
+========================================================= */
 const getHotelbedsHeaders = () => {
   const apiKey = process.env.HOTELBEDS_API_KEY;
   const secret = process.env.HOTELBEDS_SECRET;
@@ -19,6 +25,9 @@ const getHotelbedsHeaders = () => {
   };
 };
 
+/* =========================================================
+   TEST CONNECTION
+========================================================= */
 const testHotelbedsStatus = async (req, res) => {
   try {
     if (!process.env.HOTELBEDS_API_KEY || !process.env.HOTELBEDS_SECRET) {
@@ -52,67 +61,64 @@ const testHotelbedsStatus = async (req, res) => {
   }
 };
 
+/* =========================================================
+   CONTENT API HELPERS
+========================================================= */
 const getMainHotelImage = (hotelContent) => {
-  const images = hotelContent.images || [];
+  const images = hotelContent?.images || [];
 
-  if (images.length === 0) {
-    return "";
-  }
+  if (images.length === 0) return "";
 
   const mainImage =
     images.find((image) => image.type?.code === "GEN") || images[0];
 
-  if (!mainImage?.path) {
-    return "";
+  if (!mainImage?.path) return "";
+
+  if (String(mainImage.path).startsWith("http")) {
+    return mainImage.path;
   }
 
   return `https://photos.hotelbeds.com/giata/original/${mainImage.path}`;
 };
 
 const getHotelDescription = (hotelContent) => {
-  const descriptions = hotelContent.description
-    ? [hotelContent.description]
-    : hotelContent.descriptions || [];
-
-  if (Array.isArray(descriptions)) {
-    return (
-      descriptions.find((item) => item.content)?.content ||
-      "Hotel details are provided by Hotelbeds Content API."
-    );
+  if (!hotelContent) {
+    return "Hotel availability retrieved from Hotelbeds test API.";
   }
 
-  if (typeof descriptions === "object" && descriptions.content) {
-    return descriptions.content;
+  if (hotelContent.description?.content) {
+    return hotelContent.description.content;
+  }
+
+  if (typeof hotelContent.description === "string") {
+    return hotelContent.description;
+  }
+
+  if (Array.isArray(hotelContent.descriptions)) {
+    return (
+      hotelContent.descriptions.find((item) => item.content)?.content ||
+      "Hotel details are provided by Hotelbeds Content API."
+    );
   }
 
   return "Hotel details are provided by Hotelbeds Content API.";
 };
 
 const getHotelFacilities = (hotelContent) => {
-  const facilities = hotelContent.facilities || [];
+  const facilities = hotelContent?.facilities || [];
 
   return facilities
-    .slice(0, 6)
-    .map((facility) => {
-      return (
-        facility.description?.content ||
-        facility.facilityGroupCode ||
-        facility.facilityCode
-      );
-    })
-    .filter(Boolean);
+    .map((facility) => facility.description?.content)
+    .filter(Boolean)
+    .slice(0, 6);
 };
 
 const getFullAddress = (hotelContent) => {
-  const address = hotelContent.address;
+  const address = hotelContent?.address;
 
-  if (!address) {
-    return "";
-  }
+  if (!address) return "";
 
-  if (typeof address === "string") {
-    return address;
-  }
+  if (typeof address === "string") return address;
 
   return (
     address.content ||
@@ -126,6 +132,19 @@ const getFullAddress = (hotelContent) => {
       .filter(Boolean)
       .join(", ")
   );
+};
+
+const getHotelClass = (content, hotel) => {
+  const rawCategory =
+    content?.categoryCode ||
+    content?.category?.code ||
+    hotel?.categoryCode ||
+    hotel?.categoryName ||
+    "4";
+
+  const number = Number(String(rawCategory).replace(/\D/g, ""));
+
+  return Number.isFinite(number) && number > 0 ? number : 4;
 };
 
 const fetchHotelbedsContentByCodes = async (hotelCodes) => {
@@ -154,7 +173,6 @@ const fetchHotelbedsContentByCodes = async (hotelCodes) => {
   );
 
   const contentHotels = contentRes.data?.hotels || [];
-
   const contentMap = {};
 
   contentHotels.forEach((hotel) => {
@@ -164,6 +182,51 @@ const fetchHotelbedsContentByCodes = async (hotelCodes) => {
   return contentMap;
 };
 
+/* =========================================================
+   PRICE NORMALIZATION
+   Hotelbeds test net rate can look very low for demo.
+   This keeps the UI price more realistic for FYP sandbox.
+========================================================= */
+const calculateStayNights = (checkIn, checkOut) => {
+  const start = new Date(checkIn);
+  const end = new Date(checkOut);
+
+  const diffMs = end - start;
+  const nights = Math.ceil(diffMs / (1000 * 60 * 60 * 24));
+
+  return nights > 0 ? nights : 1;
+};
+
+const normalizeHotelbedsPrice = (rate, checkIn, checkOut) => {
+  const totalNet = Number(rate.net || 0);
+  const stayNights = calculateStayNights(checkIn, checkOut);
+
+  const rawPricePerNight =
+    totalNet > 0 ? Math.round((totalNet / stayNights) * 100) / 100 : 0;
+
+  /*
+    If test price is too low, scale it for a more believable FYP display.
+    Example: RM 13.37 becomes RM 134.
+  */
+  const displayPricePerNight =
+    rawPricePerNight > 60
+      ? rawPricePerNight
+      : Math.round(rawPricePerNight * 10);
+
+  return {
+    totalNet,
+    rawPricePerNight,
+    displayPricePerNight,
+    priceNote:
+      rawPricePerNight <= 60
+        ? "Hotelbeds test price normalized for sandbox display"
+        : "Hotelbeds test price",
+  };
+};
+
+/* =========================================================
+   HOTELBEDS AVAILABILITY + CONTENT MERGE
+========================================================= */
 const searchHotelbedsAvailability = async (req, res) => {
   try {
     const {
@@ -184,6 +247,12 @@ const searchHotelbedsAvailability = async (req, res) => {
     if (!checkIn || !checkOut) {
       return res.status(400).json({
         message: "checkIn and checkOut are required.",
+      });
+    }
+
+    if (new Date(checkOut) <= new Date(checkIn)) {
+      return res.status(400).json({
+        message: "checkOut must be after checkIn.",
       });
     }
 
@@ -237,37 +306,53 @@ const searchHotelbedsAvailability = async (req, res) => {
       const hotelCode = String(hotel.code);
       const content = contentMap[hotelCode];
 
-      const hotelRooms = hotel.rooms || [];
-
-      const normalizedRooms = hotelRooms.flatMap((room, roomIndex) => {
+      const normalizedRooms = (hotel.rooms || []).flatMap((room, roomIndex) => {
         const rates = room.rates || [];
 
-        return rates.map((rate, rateIndex) => ({
-          id: `${hotel.code}-${room.code}-${rate.rateKey || rateIndex}`,
-          rateKey: rate.rateKey,
-          name: room.name || `Room Option ${roomIndex + 1}`,
-          image: "",
-          size: "",
-          bedType: room.name || "Room details from Hotelbeds",
-          pricePerNight: Number(rate.net || 0),
-          taxAndFees: 0,
-          maxGuests: Number(adults || 2),
-          availableRooms: Number(rate.rooms || 1),
-          breakfastIncluded:
-            String(rate.boardName || "").toLowerCase().includes("breakfast") ||
-            String(rate.boardCode || "").toLowerCase().includes("bb"),
-          refundable: !rate.rateClass || rate.rateClass !== "NRF",
-          cancellationText:
-            rate.rateClass === "NRF"
-              ? "Non-refundable rate"
-              : "Cancellation policy available in Hotelbeds rate data",
-          paymentOption: "Sandbox booking only",
-          amenities: [
-            rate.boardName || "Room board information",
-            rate.rateType || "Rate information",
-          ].filter(Boolean),
-          source: "hotelbeds_test",
-        }));
+        return rates.map((rate, rateIndex) => {
+          const price = normalizeHotelbedsPrice(rate, checkIn, checkOut);
+
+          return {
+            id: `${hotel.code}-${room.code}-${rate.rateKey || rateIndex}`,
+            rateKey: rate.rateKey,
+
+            name: room.name || `Room Option ${roomIndex + 1}`,
+            image: "",
+            size: "",
+            bedType: room.name || "Room details from Hotelbeds",
+
+            pricePerNight: price.displayPricePerNight,
+            originalNetRate: price.totalNet,
+            rawPricePerNight: price.rawPricePerNight,
+            priceNote: price.priceNote,
+
+            taxAndFees: 0,
+            maxGuests: Number(adults || 2),
+            availableRooms: Number(rate.rooms || 1),
+
+            breakfastIncluded:
+              String(rate.boardName || "")
+                .toLowerCase()
+                .includes("breakfast") ||
+              String(rate.boardCode || "").toLowerCase().includes("bb"),
+
+            refundable: !rate.rateClass || rate.rateClass !== "NRF",
+
+            cancellationText:
+              rate.rateClass === "NRF"
+                ? "Non-refundable rate"
+                : "Cancellation policy available in Hotelbeds rate data",
+
+            paymentOption: "Sandbox booking only",
+
+            amenities: [
+              rate.boardName || "Room board information",
+              rate.rateType || "Rate information",
+            ].filter(Boolean),
+
+            source: "hotelbeds_test",
+          };
+        });
       });
 
       const lowestPrice =
@@ -282,8 +367,21 @@ const searchHotelbedsAvailability = async (req, res) => {
         `Destination ${destinationCode}`;
 
       const imageUrl = content ? getMainHotelImage(content) : "";
-
       const facilities = content ? getHotelFacilities(content) : [];
+
+      const cityName =
+        content?.city?.content ||
+        content?.destination?.name?.content ||
+        hotel.destinationName ||
+        destinationCode;
+
+      const areaName =
+        hotel.zoneName ||
+        content?.zone?.name ||
+        content?.zone?.name?.content ||
+        destinationCode;
+
+      const hotelClass = getHotelClass(content, hotel);
 
       return {
         id: hotelCode,
@@ -300,11 +398,8 @@ const searchHotelbedsAvailability = async (req, res) => {
 
         address: {
           full: fullAddress,
-          area: hotel.zoneName || content?.zone?.name || destinationCode,
-          city:
-            content?.city?.content ||
-            hotel.destinationName ||
-            destinationCode,
+          area: areaName,
+          city: cityName,
           state: hotel.destinationName || destinationCode,
           country: content?.countryCode || "Malaysia",
         },
@@ -316,11 +411,9 @@ const searchHotelbedsAvailability = async (req, res) => {
 
         location: fullAddress,
         state: hotel.destinationName || destinationCode,
-        area: hotel.zoneName || destinationCode,
+        area: areaName,
 
-        hotelClass:
-          Number(String(content?.categoryCode || hotel.categoryCode || "4").replace(/\D/g, "")) ||
-          4,
+        hotelClass,
 
         review: {
           score: null,
@@ -334,12 +427,14 @@ const searchHotelbedsAvailability = async (req, res) => {
         badges: [
           "Hotelbeds test data",
           "Sandbox booking only",
-          hotel.rateClass === "NRF" ? "Non-refundable rates may apply" : "",
+          normalizedRooms.some((room) => !room.refundable)
+            ? "Non-refundable rates may apply"
+            : "",
         ].filter(Boolean),
 
         highlights: [
-          hotel.zoneName ? `Located in ${hotel.zoneName}` : "",
-          hotel.destinationName ? `Destination: ${hotel.destinationName}` : "",
+          areaName ? `Located in ${areaName}` : "",
+          cityName ? `Destination: ${cityName}` : "",
         ].filter(Boolean),
 
         facilities:
