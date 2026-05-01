@@ -1205,7 +1205,7 @@ function HotelSearchBooking() {
                                 onClick={() => openCheckout(room, "reserve")}
                                 className="w-full rounded-2xl bg-blue-600 px-5 py-3 text-sm font-black text-white transition hover:bg-blue-700"
                               >
-                                Continue to Checkout
+                                Reserve
                               </button>
 
                               <button

@@ -14,11 +14,13 @@ import HotelSearchBooking from "./pages/HotelSearchBooking";
 // import ThemeParkSearchBooking from "./pages/ThemeParkSearchBooking";
 import HotelCheckout from "./pages/HotelCheckout";
 import BookingReceipt from "./pages/BookingReceipt";
+import ScrollToTop from "./components/ScrollToTop";
 
 function App() {
   return (
     <div className="min-h-screen bg-slate-50">
       <Navbar />
+      <ScrollToTop />
 
       <main className="max-w-7xl mx-auto px-4 py-6">
         <Routes>

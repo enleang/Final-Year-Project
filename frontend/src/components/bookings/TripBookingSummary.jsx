@@ -14,9 +14,9 @@ const formatDate = (dateValue) => {
 
 const formatPaymentStatus = (status) => {
   if (status === "paid_simulated") return "Paid";
-  if (status === "simulation_only") return "Saved Hotel";
+  if (status === "simulation_only") return "Added to Cart";
 
-  return "Saved Hotel";
+  return "Added to Cart";
 };
 
 function TripBookingSummary({ tripId }) {
@@ -46,17 +46,19 @@ function TripBookingSummary({ tripId }) {
     }
   }, [tripId, fetchBookings]);
 
-  const handleCancelBooking = async (bookingId) => {
-    const confirmCancel = window.confirm("Remove this saved hotel booking?");
+  const handleRemoveHotel = async (bookingId) => {
+    const confirmRemove = window.confirm(
+      "Remove this hotel from your trip cart?"
+    );
 
-    if (!confirmCancel) return;
+    if (!confirmRemove) return;
 
     try {
       await api.patch(`/bookings/${bookingId}/cancel`);
-      setMessage("Hotel booking removed.");
+      setMessage("Hotel removed from cart.");
       await fetchBookings();
     } catch (error) {
-      setMessage(error.response?.data?.message || "Failed to remove booking.");
+      setMessage(error.response?.data?.message || "Failed to remove hotel.");
     }
   };
 
@@ -74,7 +76,7 @@ function TripBookingSummary({ tripId }) {
 
       await fetchBookings();
 
-      navigate(`/trips/${tripId}/bookings/${bookingId}`);
+      navigate(`/trips/${tripId}/bookings/${bookingId}?view=receipt`);
     } catch (error) {
       setMessage(error.response?.data?.message || "Failed to complete payment.");
     }
@@ -98,7 +100,8 @@ function TripBookingSummary({ tripId }) {
           </h2>
 
           <p className="mt-1 text-sm text-slate-500">
-            Saved hotel rooms and confirmed sandbox hotel bookings for this trip.
+            Hotel rooms added to cart and confirmed sandbox bookings for this
+            trip.
           </p>
         </div>
 
@@ -126,11 +129,12 @@ function TripBookingSummary({ tripId }) {
           <p className="text-3xl">🏨</p>
 
           <h3 className="mt-3 text-lg font-black text-slate-900">
-            No saved hotel yet
+            No hotel added yet
           </h3>
 
           <p className="mt-1 text-sm text-slate-500">
-            Save a hotel room or confirm a sandbox booking from the hotel page.
+            Add a hotel room to cart or confirm a sandbox booking from the hotel
+            page.
           </p>
 
           <button
@@ -161,7 +165,7 @@ function TripBookingSummary({ tripId }) {
 
                       <span className="rounded-full bg-emerald-100 px-3 py-1 text-xs font-black uppercase text-emerald-700">
                         {booking.status === "confirmed"
-                          ? "Active Booking"
+                          ? "Active"
                           : booking.status}
                       </span>
 
@@ -169,7 +173,7 @@ function TripBookingSummary({ tripId }) {
                         className={`rounded-full px-3 py-1 text-xs font-black uppercase ${
                           isPaid
                             ? "bg-blue-100 text-blue-700"
-                            : "bg-amber-100 text-amber-700"
+                            : "bg-orange-100 text-orange-700"
                         }`}
                       >
                         {formatPaymentStatus(booking.paymentStatus)}
@@ -260,33 +264,65 @@ function TripBookingSummary({ tripId }) {
                       Sandbox simulation
                     </p>
 
-                    {isPaid ? (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          navigate(`/trips/${tripId}/bookings/${booking._id}`)
-                        }
-                        className="mt-4 w-full rounded-2xl bg-slate-900 px-4 py-3 text-sm font-black text-white hover:bg-slate-700"
-                      >
-                        View Receipt
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => handleSandboxPayment(booking._id)}
-                        className="mt-4 w-full rounded-2xl bg-teal-600 px-4 py-3 text-sm font-black text-white hover:bg-teal-700"
-                      >
-                        Confirm Sandbox Payment
-                      </button>
+                    {!isPaid && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            navigate(
+                              `/trips/${tripId}/bookings/${booking._id}?view=room`
+                            )
+                          }
+                          className="mt-4 w-full rounded-2xl bg-slate-900 px-4 py-3 text-sm font-black text-white hover:bg-slate-700"
+                        >
+                          View Room Details
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => handleSandboxPayment(booking._id)}
+                          className="mt-3 w-full rounded-2xl bg-teal-600 px-4 py-3 text-sm font-black text-white hover:bg-teal-700"
+                        >
+                          Confirm Sandbox Payment
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveHotel(booking._id)}
+                          className="mt-3 w-full rounded-2xl bg-rose-50 px-4 py-3 text-sm font-black text-rose-600 hover:bg-rose-100"
+                        >
+                          Remove Hotel
+                        </button>
+                      </>
                     )}
 
-                    <button
-                      type="button"
-                      onClick={() => handleCancelBooking(booking._id)}
-                      className="mt-3 w-full rounded-2xl bg-rose-50 px-4 py-3 text-sm font-black text-rose-600 hover:bg-rose-100"
-                    >
-                      Remove Hotel
-                    </button>
+                    {isPaid && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            navigate(
+                              `/trips/${tripId}/bookings/${booking._id}?view=room`
+                            )
+                          }
+                          className="mt-4 w-full rounded-2xl bg-slate-100 px-4 py-3 text-sm font-black text-slate-700 hover:bg-slate-200"
+                        >
+                          View Room Details
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() =>
+                            navigate(
+                              `/trips/${tripId}/bookings/${booking._id}?view=receipt`
+                            )
+                          }
+                          className="mt-3 w-full rounded-2xl bg-slate-900 px-4 py-3 text-sm font-black text-white hover:bg-slate-700"
+                        >
+                          View Receipt
+                        </button>
+                      </>
+                    )}
                   </div>
                 </div>
               </article>
