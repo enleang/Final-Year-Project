@@ -1,7 +1,8 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import api from "../services/api";
 import HotelMapPanel from "../components/bookings/HotelMapPanel";
+import HotelFilterPanel from "../components/bookings/HotelFilterPanel";
 
 /* =========================================================
    INTERNAL SANDBOX HOTEL DATA
@@ -216,6 +217,20 @@ const sandboxHotels = [
 ];
 
 /* =========================================================
+   COMMON MALAYSIA HOTELBEDS DESTINATIONS
+   Used when user searches "Malaysia" or leaves search empty.
+========================================================= */
+const malaysiaDestinationTargets = [
+  { code: "KUL", label: "Kuala Lumpur" },
+  { code: "PEN", label: "Penang" },
+  { code: "JHB", label: "Johor Bahru" },
+  { code: "LGK", label: "Langkawi" },
+  { code: "MKZ", label: "Melaka" },
+  { code: "BKI", label: "Kota Kinabalu" },
+  { code: "KCH", label: "Kuching" },
+];
+
+/* =========================================================
    HELPER FUNCTIONS
 ========================================================= */
 const getNights = (checkIn, checkOut) => {
@@ -285,7 +300,6 @@ const getDestinationInfo = (where) => {
       code: "KUL",
       label: "Kuala Lumpur",
       keywords: [
-        "",
         "kl",
         "kuala",
         "kuala lumpur",
@@ -348,15 +362,6 @@ const getDestinationInfo = (where) => {
     },
   ];
 
-  if (!keyword) {
-    return {
-      code: "KUL",
-      label: "Kuala Lumpur",
-      matched: true,
-      reason: "Default destination",
-    };
-  }
-
   const exactMatch = destinations.find((destination) =>
     destination.keywords.includes(keyword)
   );
@@ -393,6 +398,63 @@ const getDestinationInfo = (where) => {
   };
 };
 
+const getDestinationTargets = (where) => {
+  const keyword = where.trim().toLowerCase();
+
+  if (
+    !keyword ||
+    keyword === "malaysia" ||
+    keyword === "all malaysia" ||
+    keyword === "whole malaysia"
+  ) {
+    return {
+      isMalaysiaWide: true,
+      targets: malaysiaDestinationTargets,
+    };
+  }
+
+  const destinationInfo = getDestinationInfo(where);
+
+  return {
+    isMalaysiaWide: false,
+    targets: [
+      {
+        code: destinationInfo.code,
+        label: destinationInfo.label,
+        matched: destinationInfo.matched,
+      },
+    ],
+  };
+};
+
+const normalizeDateOnly = (value) => {
+  if (!value) return "";
+
+  return String(value).slice(0, 10);
+};
+
+const getHotelUniqueKey = (hotel) => {
+  return (
+    hotel.id ||
+    hotel.code ||
+    hotel.hotelCode ||
+    `${hotel.name || "hotel"}-${hotel.location || hotel.address?.full || ""}`
+  );
+};
+
+const removeDuplicateHotels = (hotels) => {
+  const seen = new Set();
+
+  return hotels.filter((hotel) => {
+    const key = getHotelUniqueKey(hotel);
+
+    if (seen.has(key)) return false;
+
+    seen.add(key);
+    return true;
+  });
+};
+
 function HotelSearchBooking() {
   const { tripId } = useParams();
   const navigate = useNavigate();
@@ -400,7 +462,7 @@ function HotelSearchBooking() {
   /* =========================================================
      SEARCH FORM STATE
   ========================================================= */
-  const [where, setWhere] = useState("");
+  const [where, setWhere] = useState("Malaysia");
   const [checkIn, setCheckIn] = useState("");
   const [checkOut, setCheckOut] = useState("");
   const [travelers, setTravelers] = useState(2);
@@ -410,7 +472,8 @@ function HotelSearchBooking() {
      FILTER + DATA SOURCE STATE
   ========================================================= */
   const [sortBy, setSortBy] = useState("recommended");
-  const [selectedState, setSelectedState] = useState("All");
+  const [minPrice, setMinPrice] = useState(0);
+  const [maxPrice, setMaxPrice] = useState(10000);
   const [hotelbedsHotels, setHotelbedsHotels] = useState([]);
   const [useHotelbedsData, setUseHotelbedsData] = useState(false);
   const [searchingHotelbeds, setSearchingHotelbeds] = useState(false);
@@ -418,20 +481,56 @@ function HotelSearchBooking() {
   /* =========================================================
      UI + BOOKING STATE
   ========================================================= */
+  const [trip, setTrip] = useState(null);
   const [selectedHotel, setSelectedHotel] = useState(null);
+  const [selectedRoom, setSelectedRoom] = useState(null);
+  const [pendingAction, setPendingAction] = useState("");
+  const [showDateConfirmModal, setShowDateConfirmModal] = useState(false);
   const [message, setMessage] = useState("");
   const [modalMessage, setModalMessage] = useState("");
+  const [dateConfirmMessage, setDateConfirmMessage] = useState("");
 
   const nights = getNights(checkIn, checkOut);
+
+  /* =========================================================
+     LOAD TRIP DATE INTO HOTEL SEARCH
+  ========================================================= */
+  useEffect(() => {
+    const fetchTrip = async () => {
+      try {
+        const res = await api.get(`/trips/${tripId}`);
+        const tripData = res.data;
+
+        setTrip(tripData);
+
+        const tripStart =
+          normalizeDateOnly(tripData?.startDate) ||
+          normalizeDateOnly(tripData?.dates?.startDate);
+
+        const tripEnd =
+          normalizeDateOnly(tripData?.endDate) ||
+          normalizeDateOnly(tripData?.dates?.endDate);
+
+        if (tripStart) {
+          setCheckIn(tripStart);
+        }
+
+        if (tripEnd) {
+          setCheckOut(tripEnd);
+        }
+      } catch (error) {
+        console.error("Failed to fetch trip date:", error);
+      }
+    };
+
+    if (tripId) {
+      fetchTrip();
+    }
+  }, [tripId]);
 
   const hotelDataSource = useMemo(() => {
     return useHotelbedsData ? hotelbedsHotels : sandboxHotels;
   }, [useHotelbedsData, hotelbedsHotels]);
-
-  const states = useMemo(() => {
-    const stateList = hotelDataSource.map((hotel) => hotel.state).filter(Boolean);
-    return ["All", ...new Set(stateList)];
-  }, [hotelDataSource]);
 
   const filteredHotels = useMemo(() => {
     let result = hotelDataSource.filter((hotel) => {
@@ -439,16 +538,20 @@ function HotelSearchBooking() {
 
       const matchesKeyword =
         !keyword ||
+        keyword === "malaysia" ||
+        keyword === "all malaysia" ||
         hotel.name?.toLowerCase().includes(keyword) ||
         hotel.state?.toLowerCase().includes(keyword) ||
         hotel.area?.toLowerCase().includes(keyword) ||
         hotel.location?.toLowerCase().includes(keyword) ||
-        hotel.address?.full?.toLowerCase().includes(keyword);
+        hotel.address?.full?.toLowerCase().includes(keyword) ||
+        hotel.destinationLabel?.toLowerCase().includes(keyword);
 
-      const matchesState =
-        selectedState === "All" || hotel.state === selectedState;
+      const lowestPrice = getLowestRoomPrice(hotel);
+      const matchesPrice =
+        lowestPrice >= Number(minPrice) && lowestPrice <= Number(maxPrice);
 
-      return matchesKeyword && matchesState;
+      return matchesKeyword && matchesPrice;
     });
 
     if (sortBy === "priceLow") {
@@ -469,6 +572,12 @@ function HotelSearchBooking() {
       );
     }
 
+    if (sortBy === "nameAZ") {
+      result = [...result].sort((a, b) =>
+        String(a.name || "").localeCompare(String(b.name || ""))
+      );
+    }
+
     if (sortBy === "recommended") {
       result = [...result].sort(
         (a, b) =>
@@ -479,212 +588,260 @@ function HotelSearchBooking() {
     }
 
     return result;
-  }, [where, selectedState, sortBy, hotelDataSource]);
+  }, [where, minPrice, maxPrice, sortBy, hotelDataSource]);
 
   /* =========================================================
      HOTELBEDS SEARCH
-     Calls backend /api/hotelbeds/availability
+     Default: Malaysia-wide Hotelbeds test search.
   ========================================================= */
   const handleSearchHotelbeds = async () => {
     setMessage("");
     setModalMessage("");
 
     if (!checkIn || !checkOut) {
-        setMessage(
-        `Please select check-in and check-out dates before searching hotels.`
-        );
-        return;
+      setMessage(
+        "Please select check-in and check-out dates before searching hotels."
+      );
+      return;
     }
 
     if (new Date(checkOut) <= new Date(checkIn)) {
-        setMessage("Check-out date must be after check-in date.");
-        return;
+      setMessage("Check-out date must be after check-in date.");
+      return;
     }
 
-    const destinationInfo = getDestinationInfo(where);
-    const destinationCode = destinationInfo.code;
+    const { isMalaysiaWide, targets } = getDestinationTargets(where);
 
-    if (!destinationInfo.matched) {
-        setMessage(
-        `We could not clearly match "${where}" to a known Malaysia destination. Trying "${destinationCode}" on Hotelbeds. If no results appear, try Kuala Lumpur, Penang, Johor Bahru, Langkawi, or Melaka.`
-        );
+    if (!isMalaysiaWide && targets[0] && targets[0].matched === false) {
+      setMessage(
+        `We could not clearly match "${where}" to a known Malaysia destination. Trying "${targets[0].code}" on Hotelbeds.`
+      );
+    } else if (isMalaysiaWide) {
+      setMessage(
+        `Searching Hotelbeds test availability across Malaysia for ${checkIn} to ${checkOut}...`
+      );
     } else {
-        setMessage(
-        `Searching hotels in ${destinationInfo.label} for ${checkIn} to ${checkOut}...`
-        );
+      setMessage(
+        `Searching hotels in ${targets[0].label} for ${checkIn} to ${checkOut}...`
+      );
     }
 
     try {
-        setSearchingHotelbeds(true);
+      setSearchingHotelbeds(true);
 
-        const res = await api.get("/hotelbeds/availability", {
-        params: {
-            destinationCode,
-            checkIn,
-            checkOut,
-            adults: travelers,
-            rooms,
-        },
-        });
+      const requests = targets.map((target) =>
+        api
+          .get("/hotelbeds/availability", {
+            params: {
+              destinationCode: target.code,
+              checkIn,
+              checkOut,
+              adults: travelers,
+              rooms,
+            },
+          })
+          .then((res) => {
+            const hotels = res.data?.hotels || [];
 
-        const hotels = res.data?.hotels || [];
+            return hotels.map((hotel) => ({
+              ...hotel,
+              destinationCode: target.code,
+              destinationLabel: target.label,
+              source: hotel.source || "hotelbeds_test",
+            }));
+          })
+      );
 
-        if (hotels.length > 0) {
+      const results = await Promise.allSettled(requests);
+
+      const hotels = removeDuplicateHotels(
+        results
+          .filter((result) => result.status === "fulfilled")
+          .flatMap((result) => result.value || [])
+      );
+
+      if (hotels.length > 0) {
         setHotelbedsHotels(hotels);
         setUseHotelbedsData(true);
-        setSelectedState("All");
 
         setMessage(
-            `Showing Hotelbeds test availability for ${destinationInfo.label}. ${hotels.length} hotel(s) found.`
+          isMalaysiaWide
+            ? `Showing Hotelbeds test availability across Malaysia. ${hotels.length} hotel(s) found.`
+            : `Showing Hotelbeds test availability for ${targets[0].label}. ${hotels.length} hotel(s) found.`
         );
-        } else {
+      } else {
         setHotelbedsHotels([]);
         setUseHotelbedsData(false);
-        setSelectedState("All");
 
         setMessage(
-            `No Hotelbeds test availability found for "${
-            where || destinationInfo.label
-            }". Showing internal sandbox hotel options instead.`
+          isMalaysiaWide
+            ? "No Hotelbeds test availability found across the selected Malaysia destinations. Showing internal sandbox hotel options instead."
+            : `No Hotelbeds test availability found for "${where}". Showing internal sandbox hotel options instead.`
         );
-        }
+      }
     } catch (error) {
-        console.error("Hotelbeds search error:", error);
+      console.error("Hotelbeds search error:", error);
 
-        setHotelbedsHotels([]);
-        setUseHotelbedsData(false);
-        setSelectedState("All");
+      setHotelbedsHotels([]);
+      setUseHotelbedsData(false);
 
-        setMessage(
+      setMessage(
         error.response?.data?.message ||
-            `Hotelbeds search failed. Showing internal sandbox hotel options instead.`
-        );
+          "Hotelbeds search failed. Showing internal sandbox hotel options instead."
+      );
     } finally {
-        setSearchingHotelbeds(false);
+      setSearchingHotelbeds(false);
     }
-    };
+  };
 
   const handleUseInternalSandbox = () => {
     setUseHotelbedsData(false);
     setHotelbedsHotels([]);
-    setSelectedState("All");
     setMessage("Showing internal sandbox hotel data.");
   };
 
   /* =========================================================
-     SAVE SELECTED ROOM AS SANDBOX BOOKING
+     DATE CONFIRMATION BEFORE RESERVE / ADD TO CART
   ========================================================= */
+  const openDateConfirmation = (room, action) => {
+    setModalMessage("");
+    setDateConfirmMessage("");
+    setSelectedRoom(room);
+    setPendingAction(action);
+    setShowDateConfirmModal(true);
+  };
 
+  const validateRoomChoice = (room) => {
+    if (!checkIn || !checkOut) {
+      return "Please select check-in and check-out dates first.";
+    }
+
+    if (new Date(checkOut) <= new Date(checkIn)) {
+      return "Check-out date must be after check-in date.";
+    }
+
+    if (Number(travelers || 1) > Number(room.maxGuests || 1)) {
+      return `This room only supports up to ${room.maxGuests} guest(s).`;
+    }
+
+    if (Number(rooms || 1) > Number(room.availableRooms || 1)) {
+      return `Only ${room.availableRooms} room(s) available for this room type.`;
+    }
+
+    return "";
+  };
+
+  const handleConfirmDates = async () => {
+    setDateConfirmMessage("");
+
+    if (!selectedRoom) {
+      setDateConfirmMessage("Please choose a room first.");
+      return;
+    }
+
+    const validationError = validateRoomChoice(selectedRoom);
+
+    if (validationError) {
+      setDateConfirmMessage(validationError);
+      return;
+    }
+
+    setShowDateConfirmModal(false);
+
+    if (pendingAction === "cart") {
+      await saveHotelToTrip(selectedRoom);
+      return;
+    }
+
+    if (pendingAction === "reserve") {
+      openReservePage(selectedRoom);
+    }
+  };
+
+  /* =========================================================
+     SAVE SELECTED ROOM AS SANDBOX CART BOOKING
+  ========================================================= */
   const saveHotelToTrip = async (room) => {
-  setModalMessage("");
+    setModalMessage("");
 
-  if (!checkIn || !checkOut) {
-    setModalMessage("Please select check-in and check-out dates first.");
-    return;
-  }
+    const validationError = validateRoomChoice(room);
 
-  if (new Date(checkOut) <= new Date(checkIn)) {
-    setModalMessage("Check-out date must be after check-in date.");
-    return;
-  }
+    if (validationError) {
+      setModalMessage(validationError);
+      return;
+    }
 
-  if (Number(travelers || 1) > Number(room.maxGuests || 1)) {
-    setModalMessage(`This room only supports up to ${room.maxGuests} guest(s).`);
-    return;
-  }
+    try {
+      await api.post("/bookings", {
+        tripId,
+        type: "hotel",
+        itemName: `${selectedHotel.name} - ${room.name}`,
+        location:
+          selectedHotel.address?.full ||
+          selectedHotel.location ||
+          selectedHotel.area ||
+          selectedHotel.destinationLabel ||
+          "",
+        startDate: checkIn,
+        endDate: checkOut,
+        guests: Number(travelers || 1),
+        rooms: Number(rooms || 1),
+        pricePerUnit: Number(room.pricePerNight || 0),
 
-  if (Number(rooms || 1) > Number(room.availableRooms || 1)) {
-    setModalMessage(
-      `Only ${room.availableRooms} room(s) available for this room type.`
-    );
-    return;
-  }
+        guestInfo: {
+          givenName: "",
+          surname: "",
+          nationality: "",
+          email: "",
+          phone: "",
+        },
 
-  try {
-    await api.post("/bookings", {
-      tripId,
-      type: "hotel",
-      itemName: `${selectedHotel.name} - ${room.name}`,
-      location:
-        selectedHotel.address?.full ||
-        selectedHotel.location ||
-        selectedHotel.area ||
-        "",
-      startDate: checkIn,
-      endDate: checkOut,
-      guests: Number(travelers || 1),
-      rooms: Number(rooms || 1),
-      pricePerUnit: Number(room.pricePerNight || 0),
+        specialRequest: {
+          liftPreference: "",
+          note: "",
+        },
+      });
 
-      guestInfo: {
-        givenName: "",
-        surname: "",
-        nationality: "",
-        email: "",
-        phone: "",
-      },
+      window.alert("Hotel added to cart.");
 
-      specialRequest: {
-        liftPreference: "",
-        note: "",
-      },
-    });
+      setSelectedHotel(null);
+      setSelectedRoom(null);
+      setPendingAction("");
 
-    window.alert("Hotel saved to your trip.");
+      navigate(`/trips/${tripId}`, {
+        state: {
+          bookingMessage: "Hotel added to cart.",
+        },
+      });
+    } catch (error) {
+      setModalMessage(
+        error.response?.data?.message || "Failed to add hotel to cart."
+      );
+    }
+  };
 
-    setSelectedHotel(null);
+  const openReservePage = (room) => {
+    setModalMessage("");
 
-    navigate(`/trips/${tripId}`, {
+    const validationError = validateRoomChoice(room);
+
+    if (validationError) {
+      setModalMessage(validationError);
+      return;
+    }
+
+    navigate(`/trips/${tripId}/bookings/hotels/checkout`, {
       state: {
-        bookingMessage: "Hotel saved to your trip.",
+        hotel: selectedHotel,
+        room,
+        checkIn,
+        checkOut,
+        rooms,
+        travelers,
+        mode: "reserve",
       },
     });
-  } catch (error) {
-    setModalMessage(
-      error.response?.data?.message || "Failed to save hotel to trip."
-    );
-  }
-};
-
-  const openCheckout = (room, mode) => {
-  setModalMessage("");
-
-  if (!checkIn || !checkOut) {
-    setModalMessage(
-      "Please select check-in and check-out dates before choosing a room."
-    );
-    return;
-  }
-
-  if (new Date(checkOut) <= new Date(checkIn)) {
-    setModalMessage("Check-out date must be after check-in date.");
-    return;
-  }
-
-  if (Number(travelers || 1) > Number(room.maxGuests || 1)) {
-    setModalMessage(`This room only supports up to ${room.maxGuests} guest(s).`);
-    return;
-  }
-
-  if (Number(rooms || 1) > Number(room.availableRooms || 1)) {
-    setModalMessage(
-      `Only ${room.availableRooms} room(s) available for this room type.`
-    );
-    return;
-  }
-
-  navigate(`/trips/${tripId}/bookings/hotels/checkout`, {
-    state: {
-      hotel: selectedHotel,
-      room,
-      checkIn,
-      checkOut,
-      rooms,
-      travelers,
-      mode,
-    },
-  });
-};
+  };
 
   return (
     <div className="min-h-screen bg-slate-100">
@@ -703,24 +860,32 @@ function HotelSearchBooking() {
         <div className="grid gap-6 lg:grid-cols-[1fr_360px] lg:items-end">
           <div>
             <p className="text-sm font-bold uppercase tracking-wide text-teal-100">
-              Hotel Booking Simulation
+              Hotelbeds Search + Sandbox Reservation
             </p>
 
             <h1 className="mt-2 text-4xl font-black tracking-tight">
-              Find a stay for your trip
+              Reserve a stay for your trip
             </h1>
 
             <p className="mt-3 max-w-2xl text-sm leading-6 text-teal-50">
-              Search internal sandbox hotels or load Hotelbeds test API data.
-              Final booking is still saved as a sandbox record in your app.
+              Search Hotelbeds test hotel data by default. The final
+              reservation and payment are still simulated safely inside your FYP
+              system.
             </p>
+
+            {trip && (
+              <p className="mt-3 text-xs font-bold text-teal-50">
+                Trip date is used as default hotel stay date. You can still
+                confirm or edit the date before reserving.
+              </p>
+            )}
           </div>
 
           <div className="rounded-3xl bg-white/15 p-5 backdrop-blur">
-            <p className="text-sm font-bold">External API + Sandbox Booking</p>
+            <p className="text-sm font-bold">Default source: Hotelbeds</p>
             <p className="mt-1 text-xs leading-5 text-teal-50">
-              Hotelbeds data is optional. No real hotel reservation or real
-              payment is made.
+              Internal sandbox hotels are only used as fallback when Hotelbeds
+              has no result or fails.
             </p>
           </div>
         </div>
@@ -731,15 +896,17 @@ function HotelSearchBooking() {
               <label className="text-xs font-black uppercase text-slate-400">
                 Where to stay
               </label>
+
               <input
                 type="text"
                 value={where}
                 onChange={(e) => setWhere(e.target.value)}
-                placeholder="Kuala Lumpur, Penang, Johor..."
+                placeholder="Malaysia, Kuala Lumpur, Penang, Johor..."
                 className="mt-2 w-full rounded-2xl border border-slate-200 px-4 py-3 text-sm font-semibold outline-none focus:border-teal-500"
               />
+
               <p className="mt-1 text-xs text-slate-400">
-                Hotelbeds uses destination codes. Example: Kuala Lumpur = KUL.
+                Type Malaysia for Malaysia-wide search, or search by state/city.
               </p>
             </div>
 
@@ -747,6 +914,7 @@ function HotelSearchBooking() {
               <label className="text-xs font-black uppercase text-slate-400">
                 Check-in
               </label>
+
               <input
                 type="date"
                 value={checkIn}
@@ -759,6 +927,7 @@ function HotelSearchBooking() {
               <label className="text-xs font-black uppercase text-slate-400">
                 Check-out
               </label>
+
               <input
                 type="date"
                 value={checkOut}
@@ -771,6 +940,7 @@ function HotelSearchBooking() {
               <label className="text-xs font-black uppercase text-slate-400">
                 Rooms / Guests
               </label>
+
               <div className="mt-2 grid grid-cols-2 gap-2">
                 <input
                   type="number"
@@ -780,6 +950,7 @@ function HotelSearchBooking() {
                   className="w-full rounded-2xl border border-slate-200 px-3 py-3 text-sm font-semibold outline-none focus:border-teal-500"
                   title="Rooms"
                 />
+
                 <input
                   type="number"
                   min="1"
@@ -789,6 +960,7 @@ function HotelSearchBooking() {
                   title="Guests"
                 />
               </div>
+
               <p className="mt-1 text-xs text-slate-400">
                 {rooms} room(s), {travelers} guest(s)
               </p>
@@ -797,111 +969,78 @@ function HotelSearchBooking() {
 
           <div className="mt-4 flex flex-wrap gap-3">
             <button
-                type="button"
-                onClick={handleSearchHotelbeds}
-                disabled={searchingHotelbeds}
-                className="rounded-2xl bg-teal-700 px-5 py-3 text-sm font-black text-white hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-60"
+              type="button"
+              onClick={handleSearchHotelbeds}
+              disabled={searchingHotelbeds}
+              className="rounded-2xl bg-teal-700 px-5 py-3 text-sm font-black text-white hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-60"
             >
-                {searchingHotelbeds
+              {searchingHotelbeds
                 ? "Searching Hotelbeds..."
-                : "Search Hotelbeds Test API"}
+                : "Search Hotelbeds"}
             </button>
 
             <button
-                type="button"
-                onClick={handleUseInternalSandbox}
-                className="rounded-2xl bg-slate-100 px-5 py-3 text-sm font-black text-slate-700 hover:bg-slate-200"
+              type="button"
+              onClick={handleUseInternalSandbox}
+              className="rounded-2xl bg-slate-100 px-5 py-3 text-sm font-black text-slate-700 hover:bg-slate-200"
             >
-                Use Internal Sandbox Data
+              Use Sandbox Fallback
             </button>
 
             <span
-                className={`rounded-2xl px-5 py-3 text-sm font-black ${
+              className={`rounded-2xl px-5 py-3 text-sm font-black ${
                 useHotelbedsData
-                    ? "bg-blue-50 text-blue-700"
-                    : "bg-amber-50 text-amber-700"
-                }`}
+                  ? "bg-blue-50 text-blue-700"
+                  : "bg-amber-50 text-amber-700"
+              }`}
             >
-                Source: {useHotelbedsData ? "Hotelbeds Test API" : "Internal Sandbox"}
+              Source: {useHotelbedsData ? "Hotelbeds Test API" : "Sandbox Fallback"}
             </span>
-            </div>
+          </div>
         </div>
       </section>
 
       {/* =====================================================
           FILTERS + RESULTS
       ====================================================== */}
-      <section className="mt-6 grid gap-6 xl:grid-cols-[260px_1fr]">   
-
-        <aside className="h-fit rounded-[1.7rem] border border-slate-200 bg-white p-5 shadow-sm">
-          <h2 className="text-lg font-black text-slate-900">Filter stays</h2>
-
-          <div className="mt-5">
-            <label className="text-xs font-black uppercase text-slate-400">
-              State / Destination
-            </label>
-            <select
-              value={selectedState}
-              onChange={(e) => setSelectedState(e.target.value)}
-              className="mt-2 w-full rounded-2xl border border-slate-200 px-4 py-3 text-sm font-semibold outline-none focus:border-teal-500"
-            >
-              {states.map((state) => (
-                <option key={state} value={state}>
-                  {state}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="mt-5">
-            <label className="text-xs font-black uppercase text-slate-400">
-              Sort by
-            </label>
-            <select
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value)}
-              className="mt-2 w-full rounded-2xl border border-slate-200 px-4 py-3 text-sm font-semibold outline-none focus:border-teal-500"
-            >
-              <option value="recommended">Recommended</option>
-              <option value="rating">Highest rating</option>
-              <option value="priceLow">Lowest price</option>
-              <option value="priceHigh">Highest price</option>
-            </select>
-          </div>
-
-          <div className="mt-5 rounded-2xl bg-amber-50 p-4">
-            <p className="text-sm font-bold text-amber-800">Sandbox booking</p>
-            <p className="mt-1 text-xs leading-5 text-amber-700">
-              Even if Hotelbeds data is used, the saved booking is still
-              simulated in your own database.
-            </p>
-          </div>
-        </aside>
+      <section className="mt-6 grid gap-6 xl:grid-cols-[280px_1fr]">
+        <HotelFilterPanel
+          sortBy={sortBy}
+          setSortBy={setSortBy}
+          minPrice={minPrice}
+          setMinPrice={setMinPrice}
+          maxPrice={maxPrice}
+          setMaxPrice={setMaxPrice}
+          useHotelbedsData={useHotelbedsData}
+          searchingHotelbeds={searchingHotelbeds}
+        />
 
         <main>
-            {message && (
-                <div
-                    className={`mb-5 rounded-2xl px-4 py-3 text-sm font-bold ${
-                    message.toLowerCase().includes("no hotelbeds") ||
-                    message.toLowerCase().includes("failed") ||
-                    message.toLowerCase().includes("could not") ||
-                    message.toLowerCase().includes("please select") ||
-                    message.toLowerCase().includes("check-out")
-                        ? "bg-amber-100 text-amber-800"
-                        : "bg-emerald-100 text-emerald-800"
-                    }`}
-                >
-                    {message}
-                </div>
-            )}
+          {message && (
+            <div
+              className={`mb-5 rounded-2xl px-4 py-3 text-sm font-bold ${
+                message.toLowerCase().includes("no hotelbeds") ||
+                message.toLowerCase().includes("failed") ||
+                message.toLowerCase().includes("could not") ||
+                message.toLowerCase().includes("please select") ||
+                message.toLowerCase().includes("check-out")
+                  ? "bg-amber-100 text-amber-800"
+                  : "bg-emerald-100 text-emerald-800"
+              }`}
+            >
+              {message}
+            </div>
+          )}
 
           <div className="mb-4 flex flex-col justify-between gap-2 md:flex-row md:items-center">
             <div>
               <h2 className="text-2xl font-black text-slate-900">
                 Available stays
               </h2>
+
               <p className="mt-1 text-sm text-slate-500">
-                {filteredHotels.length} result(s) · {nights} night(s) · MYR
+                {filteredHotels.length} result(s) · {nights} night(s) · Price
+                range RM {minPrice} - RM {maxPrice}
               </p>
             </div>
           </div>
@@ -909,22 +1048,24 @@ function HotelSearchBooking() {
           {filteredHotels.length === 0 ? (
             <div className="rounded-[1.7rem] border border-slate-200 bg-white p-10 text-center shadow-sm">
               <p className="text-4xl">🔍</p>
+
               <h3 className="mt-3 text-xl font-black text-slate-900">
                 No hotel found
               </h3>
+
               <p className="mt-1 text-sm text-slate-500">
-                Try another destination or use internal sandbox data.
+                Try another destination, reset price range, or use sandbox
+                fallback data.
               </p>
             </div>
           ) : (
             <div className="space-y-5">
               {filteredHotels.map((hotel) => (
                 <article
-                    key={hotel.id}
-                    className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm transition hover:shadow-lg"
+                  key={getHotelUniqueKey(hotel)}
+                  className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm transition hover:shadow-lg"
                 >
-                    <div className="grid gap-0 md:grid-cols-[280px_1fr_240px]">
-                    {/* Hotel image */}
+                  <div className="grid gap-0 md:grid-cols-[280px_1fr_240px]">
                     <div className="relative flex min-h-[240px] items-center justify-center overflow-hidden bg-slate-100">
                       {getHotelImage(hotel) ? (
                         <img
@@ -949,11 +1090,12 @@ function HotelSearchBooking() {
                       )}
 
                       <span className="absolute left-4 top-4 rounded-full bg-white/95 px-3 py-1 text-xs font-black text-slate-700 shadow-sm">
-                        {hotel.source === "hotelbeds_test" ? "Hotelbeds Test" : "Sandbox"}
+                        {hotel.source === "hotelbeds_test"
+                          ? "Hotelbeds Test"
+                          : "Sandbox"}
                       </span>
                     </div>
 
-                    {/* Hotel information */}
                     <div className="p-5">
                       <div className="flex flex-wrap items-center gap-2">
                         <h3 className="text-2xl font-black text-slate-900">
@@ -970,11 +1112,16 @@ function HotelSearchBooking() {
                       </div>
 
                       <p className="mt-2 text-sm font-semibold text-slate-600">
-                        📍 {hotel.address?.full || hotel.location || `${hotel.area}, ${hotel.state}`}
+                        📍{" "}
+                        {hotel.address?.full ||
+                          hotel.location ||
+                          hotel.destinationLabel ||
+                          `${hotel.area}, ${hotel.state}`}
                       </p>
 
                       <p className="mt-4 line-clamp-2 text-sm leading-6 text-slate-600">
-                        {hotel.description || "Hotel description is currently unavailable."}
+                        {hotel.description ||
+                          "Hotel description is currently unavailable."}
                       </p>
 
                       <div className="mt-4 flex flex-wrap gap-2">
@@ -989,27 +1136,33 @@ function HotelSearchBooking() {
                       </div>
 
                       <div className="mt-5 grid gap-2 text-xs font-bold text-emerald-700">
-                        <p>✓ Sandbox booking only — no real reservation made</p>
-                        <p>✓ Free cancellation simulation available</p>
+                        <p>✓ Reservation is simulated for FYP demo</p>
+                        <p>✓ Payment is sandbox only — no real money charged</p>
                       </div>
                     </div>
 
-                    {/* Price / action box */}
                     <div className="flex flex-col justify-between border-t border-slate-100 p-5 md:border-l md:border-t-0">
                       <div className="md:text-right">
                         <div className="inline-flex items-center gap-2 rounded-2xl bg-blue-50 px-3 py-2">
                           <span className="rounded-lg bg-blue-700 px-2 py-1 text-sm font-black text-white">
                             {Number(hotel.rating || 4.3).toFixed(1)}★
                           </span>
+
                           <div className="text-left">
-                            <p className="text-xs font-black text-blue-800">Very good</p>
-                            <p className="text-[11px] text-blue-500">Sandbox rating</p>
+                            <p className="text-xs font-black text-blue-800">
+                              Very good
+                            </p>
+                            <p className="text-[11px] text-blue-500">
+                              Demo rating
+                            </p>
                           </div>
                         </div>
                       </div>
 
                       <div className="mt-8 md:text-right">
-                        <p className="text-xs font-bold text-slate-400">Starting from</p>
+                        <p className="text-xs font-bold text-slate-400">
+                          Starting from
+                        </p>
 
                         <p className="mt-1 text-3xl font-black text-slate-900">
                           RM {getLowestRoomPrice(hotel)}
@@ -1031,21 +1184,21 @@ function HotelSearchBooking() {
                         </button>
                       </div>
                     </div>
-                    </div>
+                  </div>
                 </article>
-                ))}
+              ))}
             </div>
           )}
         </main>
       </section>
 
-        <HotelMapPanel
-            hotels={filteredHotels}
-            onSelectHotel={(hotel) => {
-                setModalMessage("");
-                setSelectedHotel(hotel);
-            }}
-        />
+      <HotelMapPanel
+        hotels={filteredHotels}
+        onSelectHotel={(hotel) => {
+          setModalMessage("");
+          setSelectedHotel(hotel);
+        }}
+      />
 
       {/* =====================================================
           ROOM SELECTION MODAL
@@ -1058,11 +1211,15 @@ function HotelSearchBooking() {
                 <p className="text-sm font-black text-teal-700">
                   Choose Room
                 </p>
+
                 <h2 className="mt-1 text-2xl font-black text-slate-900">
                   {selectedHotel.name}
                 </h2>
+
                 <p className="mt-1 text-sm font-semibold text-slate-500">
-                  {selectedHotel.location}
+                  {selectedHotel.address?.full ||
+                    selectedHotel.location ||
+                    selectedHotel.destinationLabel}
                 </p>
               </div>
 
@@ -1078,23 +1235,27 @@ function HotelSearchBooking() {
             <div className="mt-5 rounded-3xl bg-gradient-to-br from-teal-50 to-cyan-50 p-5">
               <div className="grid gap-4 md:grid-cols-[120px_1fr] md:items-center">
                 <div className="flex h-28 items-center justify-center overflow-hidden rounded-3xl bg-white">
-                {selectedHotel.image && String(selectedHotel.image).startsWith("http") ? (
+                  {getHotelImage(selectedHotel) ? (
                     <img
-                    src={selectedHotel.image}
-                    alt={selectedHotel.name}
-                    className="h-full w-full object-cover"
+                      src={getHotelImage(selectedHotel)}
+                      alt={selectedHotel.name}
+                      className="h-full w-full object-cover"
                     />
-                ) : (
-                    <span className="text-6xl">{selectedHotel.image || "🏨"}</span>
-                )}
+                  ) : (
+                    <span className="text-6xl">
+                      {getHotelEmoji(selectedHotel)}
+                    </span>
+                  )}
                 </div>
 
                 <div>
                   <h3 className="text-xl font-black text-slate-900">
-                    {selectedHotel.type}
+                    {selectedHotel.type || "Hotel"}
                   </h3>
+
                   <p className="mt-1 text-sm leading-6 text-slate-600">
-                    {selectedHotel.description}
+                    {selectedHotel.description ||
+                      "Hotel description is currently unavailable."}
                   </p>
 
                   <div className="mt-3 flex flex-wrap gap-2">
@@ -1112,10 +1273,16 @@ function HotelSearchBooking() {
             </div>
 
             <div className="mt-5 rounded-3xl border border-slate-200 bg-slate-50 p-4">
-              <p className="text-sm font-black text-slate-900">Your search</p>
+              <p className="text-sm font-black text-slate-900">Your stay</p>
+
               <p className="mt-1 text-sm text-slate-600">
                 {checkIn || "No check-in"} → {checkOut || "No check-out"} ·{" "}
                 {nights} night(s) · {rooms} room(s) · {travelers} guest(s)
+              </p>
+
+              <p className="mt-2 text-xs font-semibold text-slate-400">
+                You will confirm these dates again before adding to cart or
+                reserving.
               </p>
             </div>
 
@@ -1135,7 +1302,8 @@ function HotelSearchBooking() {
               </p>
 
               <div className="mt-4 space-y-4">
-                {getAvailableRoomsForGuests(selectedHotel, travelers).length === 0 ? (
+                {getAvailableRoomsForGuests(selectedHotel, travelers).length ===
+                0 ? (
                   <div className="rounded-3xl bg-rose-50 p-5 text-sm font-semibold text-rose-700">
                     No room type can fit {travelers} guest(s). Try reducing
                     guests or choosing another hotel.
@@ -1176,7 +1344,9 @@ function HotelSearchBooking() {
                               </span>
 
                               <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-600">
-                                {room.refundable ? "Refundable" : "Non-refundable"}
+                                {room.refundable
+                                  ? "Refundable"
+                                  : "Non-refundable"}
                               </span>
 
                               <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-600">
@@ -1188,7 +1358,9 @@ function HotelSearchBooking() {
                           </div>
 
                           <div className="rounded-2xl bg-slate-50 p-4 md:text-right">
-                            <p className="text-sm text-slate-400">Room total</p>
+                            <p className="text-sm text-slate-400">
+                              Room total
+                            </p>
 
                             <p className="text-2xl font-black text-slate-900">
                               RM {total}
@@ -1202,7 +1374,9 @@ function HotelSearchBooking() {
                             <div className="mt-4 grid gap-2">
                               <button
                                 type="button"
-                                onClick={() => openCheckout(room, "reserve")}
+                                onClick={() =>
+                                  openDateConfirmation(room, "reserve")
+                                }
                                 className="w-full rounded-2xl bg-blue-600 px-5 py-3 text-sm font-black text-white transition hover:bg-blue-700"
                               >
                                 Reserve
@@ -1210,7 +1384,9 @@ function HotelSearchBooking() {
 
                               <button
                                 type="button"
-                                onClick={() => saveHotelToTrip(room)}
+                                onClick={() =>
+                                  openDateConfirmation(room, "cart")
+                                }
                                 className="w-full rounded-2xl bg-orange-500 px-5 py-3 text-sm font-black text-white transition hover:bg-orange-600"
                               >
                                 Add to Cart
@@ -1223,6 +1399,129 @@ function HotelSearchBooking() {
                   )
                 )}
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* =====================================================
+          CONFIRM DATE MODAL BEFORE RESERVE / CART
+      ====================================================== */}
+      {showDateConfirmModal && selectedRoom && (
+        <div className="fixed inset-0 z-[10000] flex items-center justify-center bg-slate-950/60 p-4">
+          <div className="w-full max-w-lg rounded-[2rem] bg-white p-6 shadow-2xl">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <p className="text-sm font-black uppercase text-teal-700">
+                  Confirm stay dates
+                </p>
+
+                <h2 className="mt-1 text-2xl font-black text-slate-900">
+                  {pendingAction === "reserve"
+                    ? "Reserve this room"
+                    : "Add this room to cart"}
+                </h2>
+
+                <p className="mt-2 text-sm leading-6 text-slate-500">
+                  Please confirm your hotel stay date before continuing. You can
+                  edit the date here if it is different from your trip date.
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setShowDateConfirmModal(false);
+                  setSelectedRoom(null);
+                  setPendingAction("");
+                }}
+                className="flex h-10 w-10 items-center justify-center rounded-full bg-slate-100 text-xl font-bold text-slate-500 hover:bg-slate-200"
+              >
+                ×
+              </button>
+            </div>
+
+            <div className="mt-5 rounded-3xl bg-slate-50 p-4">
+              <p className="text-sm font-black text-slate-900">
+                {selectedHotel?.name}
+              </p>
+
+              <p className="mt-1 text-sm font-semibold text-slate-600">
+                {selectedRoom.name}
+              </p>
+
+              <p className="mt-2 text-xs font-bold text-slate-400">
+                {rooms} room(s) · {travelers} guest(s)
+              </p>
+            </div>
+
+            <div className="mt-5 grid gap-4 sm:grid-cols-2">
+              <div>
+                <label className="text-xs font-black uppercase text-slate-400">
+                  Check-in
+                </label>
+
+                <input
+                  type="date"
+                  value={checkIn}
+                  onChange={(e) => setCheckIn(e.target.value)}
+                  className="mt-2 w-full rounded-2xl border border-slate-200 px-4 py-3 text-sm font-semibold outline-none focus:border-teal-500"
+                />
+              </div>
+
+              <div>
+                <label className="text-xs font-black uppercase text-slate-400">
+                  Check-out
+                </label>
+
+                <input
+                  type="date"
+                  value={checkOut}
+                  onChange={(e) => setCheckOut(e.target.value)}
+                  className="mt-2 w-full rounded-2xl border border-slate-200 px-4 py-3 text-sm font-semibold outline-none focus:border-teal-500"
+                />
+              </div>
+            </div>
+
+            <div className="mt-4 rounded-2xl bg-blue-50 px-4 py-3">
+              <p className="text-sm font-bold text-blue-800">
+                {nights} night(s) selected
+              </p>
+
+              <p className="mt-1 text-xs font-semibold text-blue-600">
+                Total estimate: RM{" "}
+                {Number(selectedRoom.pricePerNight || 0) *
+                  nights *
+                  Number(rooms || 1)}
+              </p>
+            </div>
+
+            {dateConfirmMessage && (
+              <div className="mt-4 rounded-2xl bg-amber-100 px-4 py-3 text-sm font-bold text-amber-800">
+                {dateConfirmMessage}
+              </div>
+            )}
+
+            <div className="mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowDateConfirmModal(false);
+                  setSelectedRoom(null);
+                  setPendingAction("");
+                }}
+                className="rounded-2xl bg-slate-100 px-5 py-3 text-sm font-black text-slate-700 hover:bg-slate-200"
+              >
+                Cancel
+              </button>
+
+              <button
+                type="button"
+                onClick={handleConfirmDates}
+                className="rounded-2xl bg-teal-700 px-5 py-3 text-sm font-black text-white hover:bg-teal-800"
+              >
+                Confirm Dates
+              </button>
             </div>
           </div>
         </div>
