@@ -52,6 +52,118 @@ const testHotelbedsStatus = async (req, res) => {
   }
 };
 
+const getMainHotelImage = (hotelContent) => {
+  const images = hotelContent.images || [];
+
+  if (images.length === 0) {
+    return "";
+  }
+
+  const mainImage =
+    images.find((image) => image.type?.code === "GEN") || images[0];
+
+  if (!mainImage?.path) {
+    return "";
+  }
+
+  return `https://photos.hotelbeds.com/giata/original/${mainImage.path}`;
+};
+
+const getHotelDescription = (hotelContent) => {
+  const descriptions = hotelContent.description
+    ? [hotelContent.description]
+    : hotelContent.descriptions || [];
+
+  if (Array.isArray(descriptions)) {
+    return (
+      descriptions.find((item) => item.content)?.content ||
+      "Hotel details are provided by Hotelbeds Content API."
+    );
+  }
+
+  if (typeof descriptions === "object" && descriptions.content) {
+    return descriptions.content;
+  }
+
+  return "Hotel details are provided by Hotelbeds Content API.";
+};
+
+const getHotelFacilities = (hotelContent) => {
+  const facilities = hotelContent.facilities || [];
+
+  return facilities
+    .slice(0, 6)
+    .map((facility) => {
+      return (
+        facility.description?.content ||
+        facility.facilityGroupCode ||
+        facility.facilityCode
+      );
+    })
+    .filter(Boolean);
+};
+
+const getFullAddress = (hotelContent) => {
+  const address = hotelContent.address;
+
+  if (!address) {
+    return "";
+  }
+
+  if (typeof address === "string") {
+    return address;
+  }
+
+  return (
+    address.content ||
+    [
+      address.street,
+      address.number,
+      address.city,
+      address.postalCode,
+      address.countryCode,
+    ]
+      .filter(Boolean)
+      .join(", ")
+  );
+};
+
+const fetchHotelbedsContentByCodes = async (hotelCodes) => {
+  if (!hotelCodes || hotelCodes.length === 0) {
+    return {};
+  }
+
+  const baseUrl =
+    process.env.HOTELBEDS_BASE_URL || "https://api.test.hotelbeds.com";
+
+  const codes = hotelCodes.join(",");
+
+  const contentRes = await axios.get(
+    `${baseUrl}/hotel-content-api/1.0/hotels`,
+    {
+      headers: getHotelbedsHeaders(),
+      params: {
+        fields: "all",
+        language: "ENG",
+        from: 1,
+        to: 100,
+        codes,
+        useSecondaryLanguage: true,
+      },
+    }
+  );
+
+  const contentHotels = contentRes.data?.hotels || [];
+
+  const contentMap = {};
+
+  contentHotels.forEach((hotel) => {
+    contentMap[String(hotel.code)] = hotel;
+  });
+
+  return contentMap;
+};
+
 const searchHotelbedsAvailability = async (req, res) => {
   try {
     const {
@@ -105,52 +217,149 @@ const searchHotelbedsAvailability = async (req, res) => {
 
     const rawHotels = hbRes.data?.hotels?.hotels || [];
 
+    const hotelCodes = rawHotels
+      .slice(0, 20)
+      .map((hotel) => String(hotel.code))
+      .filter(Boolean);
+
+    let contentMap = {};
+
+    try {
+      contentMap = await fetchHotelbedsContentByCodes(hotelCodes);
+    } catch (contentError) {
+      console.error(
+        "Hotelbeds content enrichment error:",
+        contentError.response?.data || contentError.message
+      );
+    }
+
     const hotels = rawHotels.slice(0, 20).map((hotel) => {
+      const hotelCode = String(hotel.code);
+      const content = contentMap[hotelCode];
+
       const hotelRooms = hotel.rooms || [];
 
-      const rooms = hotelRooms.flatMap((room, roomIndex) => {
+      const normalizedRooms = hotelRooms.flatMap((room, roomIndex) => {
         const rates = room.rates || [];
 
         return rates.map((rate, rateIndex) => ({
           id: `${hotel.code}-${room.code}-${rate.rateKey || rateIndex}`,
           rateKey: rate.rateKey,
           name: room.name || `Room Option ${roomIndex + 1}`,
+          image: "",
+          size: "",
           bedType: room.name || "Room details from Hotelbeds",
           pricePerNight: Number(rate.net || 0),
+          taxAndFees: 0,
           maxGuests: Number(adults || 2),
-          availableRooms: rate.rooms || 1,
+          availableRooms: Number(rate.rooms || 1),
           breakfastIncluded:
             String(rate.boardName || "").toLowerCase().includes("breakfast") ||
             String(rate.boardCode || "").toLowerCase().includes("bb"),
           refundable: !rate.rateClass || rate.rateClass !== "NRF",
+          cancellationText:
+            rate.rateClass === "NRF"
+              ? "Non-refundable rate"
+              : "Cancellation policy available in Hotelbeds rate data",
+          paymentOption: "Sandbox booking only",
+          amenities: [
+            rate.boardName || "Room board information",
+            rate.rateType || "Rate information",
+          ].filter(Boolean),
           source: "hotelbeds_test",
         }));
       });
 
       const lowestPrice =
-        rooms.length > 0
-          ? Math.min(...rooms.map((room) => room.pricePerNight))
+        normalizedRooms.length > 0
+          ? Math.min(...normalizedRooms.map((room) => room.pricePerNight))
           : Number(hotel.minRate || 0);
 
+      const fullAddress =
+        getFullAddress(content) ||
+        hotel.zoneName ||
+        hotel.destinationName ||
+        `Destination ${destinationCode}`;
+
+      const imageUrl = content ? getMainHotelImage(content) : "";
+
+      const facilities = content ? getHotelFacilities(content) : [];
+
       return {
-        id: String(hotel.code),
-        name: hotel.name?.content || hotel.name || "Hotelbeds Hotel",
-        state: destinationCode,
-        area: hotel.destinationName || destinationCode,
-        location:
-          hotel.zoneName ||
-          hotel.destinationName ||
-          `Destination ${destinationCode}`,
-        rating: Number(hotel.categoryCode?.replace(/\D/g, "") || 4),
-        hotelClass: Number(hotel.categoryCode?.replace(/\D/g, "") || 4),
-        type: "Hotelbeds Test Hotel",
-        image: "🏨",
-        facilities: ["Hotelbeds test data", "Sandbox booking only"],
-        description:
-          "Hotel availability retrieved from Hotelbeds test API. Booking is still saved as a sandbox booking in this application.",
-        rooms,
-        lowestPrice,
+        id: hotelCode,
         source: "hotelbeds_test",
+
+        name:
+          content?.name?.content ||
+          hotel.name?.content ||
+          hotel.name ||
+          "Hotelbeds Hotel",
+
+        brand: "Hotelbeds Test",
+        type: "Hotelbeds Test Hotel",
+
+        address: {
+          full: fullAddress,
+          area: hotel.zoneName || content?.zone?.name || destinationCode,
+          city:
+            content?.city?.content ||
+            hotel.destinationName ||
+            destinationCode,
+          state: hotel.destinationName || destinationCode,
+          country: content?.countryCode || "Malaysia",
+        },
+
+        coordinates: {
+          lat: Number(content?.coordinates?.latitude || 0),
+          lng: Number(content?.coordinates?.longitude || 0),
+        },
+
+        location: fullAddress,
+        state: hotel.destinationName || destinationCode,
+        area: hotel.zoneName || destinationCode,
+
+        hotelClass:
+          Number(String(content?.categoryCode || hotel.categoryCode || "4").replace(/\D/g, "")) ||
+          4,
+
+        review: {
+          score: null,
+          label: "Hotel class only",
+          count: null,
+        },
+
+        image: imageUrl || "🏨",
+        images: imageUrl ? [imageUrl] : [],
+
+        badges: [
+          "Hotelbeds test data",
+          "Sandbox booking only",
+          hotel.rateClass === "NRF" ? "Non-refundable rates may apply" : "",
+        ].filter(Boolean),
+
+        highlights: [
+          hotel.zoneName ? `Located in ${hotel.zoneName}` : "",
+          hotel.destinationName ? `Destination: ${hotel.destinationName}` : "",
+        ].filter(Boolean),
+
+        facilities:
+          facilities.length > 0
+            ? facilities
+            : ["Hotelbeds test data", "Sandbox booking only"],
+
+        description: content
+          ? getHotelDescription(content)
+          : "Hotel availability retrieved from Hotelbeds test API. Full hotel content was not available for this result.",
+
+        policies: {
+          checkInTime: "15:00",
+          checkOutTime: "12:00",
+          cancellation: "Based on selected Hotelbeds test rate",
+          payment: "Sandbox payment only",
+        },
+
+        rooms: normalizedRooms,
+        lowestPrice,
       };
     });
 
@@ -160,9 +369,10 @@ const searchHotelbedsAvailability = async (req, res) => {
       hotels,
       message:
         hotels.length > 0
-          ? "Hotelbeds test availability loaded."
+          ? "Hotelbeds test availability and content loaded."
           : "No Hotelbeds test availability found for this search.",
       rawCount: rawHotels.length,
+      contentMatchedCount: Object.keys(contentMap).length,
     });
   } catch (error) {
     console.error(
