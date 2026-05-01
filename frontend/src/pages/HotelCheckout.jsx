@@ -126,8 +126,8 @@ const handleConfirmBooking = async () => {
         },
 
         specialRequest: {
-          liftPreference: guestForm.liftPreference,
-          note: guestForm.specialRequest,
+          liftPreference: guestForm.liftPreference || "",
+          note: guestForm.specialRequest || "",
         },
       });
 
@@ -167,8 +167,17 @@ const handleConfirmBooking = async () => {
           bookingMessage: "Hotel booking saved. You can pay later from Trip Detail.",
         },
       });
-    } catch (error) {
-      setMessage(error.response?.data?.message || "Failed to continue booking.");
+            } catch (error) {
+      console.error("Checkout error:", error.response?.data || error.message);
+
+      const backendMessage = error.response?.data?.message;
+      const billplzError = error.response?.data?.error;
+
+      setMessage(
+        billplzError
+          ? `${backendMessage}: ${JSON.stringify(billplzError)}`
+          : backendMessage || "Failed to continue booking."
+      );
     } finally {
       setSubmitting(false);
     }

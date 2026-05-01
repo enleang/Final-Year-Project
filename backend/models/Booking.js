@@ -54,6 +54,41 @@ const bookingSchema = new mongoose.Schema(
       default: 1,
     },
 
+    guestInfo: {
+      givenName: {
+        type: String,
+        default: "",
+      },
+      surname: {
+        type: String,
+        default: "",
+      },
+      nationality: {
+        type: String,
+        default: "",
+      },
+      email: {
+        type: String,
+        default: "",
+      },
+      phone: {
+        type: String,
+        default: "",
+      },
+    },
+
+    specialRequest: {
+      liftPreference: {
+        type: String,
+        enum: ["", "near_lift", "away_from_lift"],
+        default: "",
+      },
+      note: {
+        type: String,
+        default: "",
+      },
+    },
+
     pricePerUnit: {
       type: Number,
       required: true,

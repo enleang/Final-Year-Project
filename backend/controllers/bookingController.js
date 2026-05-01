@@ -63,6 +63,8 @@ const createBooking = async (req, res) => {
       rooms,
       quantity,
       pricePerUnit,
+      guestInfo,
+      specialRequest,
     } = req.body;
 
     if (!tripId || !type || !itemName || !startDate || !pricePerUnit) {
@@ -162,9 +164,30 @@ const createBooking = async (req, res) => {
       location: location || "",
       startDate,
       endDate: type === "hotel" ? endDate : undefined,
+
       guests: type === "hotel" ? Number(guests || 1) : undefined,
       rooms: type === "hotel" ? Number(rooms || 1) : undefined,
       quantity: type === "themePark" ? Number(quantity || 1) : undefined,
+
+      guestInfo:
+        type === "hotel"
+          ? {
+              givenName: guestInfo?.givenName || "",
+              surname: guestInfo?.surname || "",
+              nationality: guestInfo?.nationality || "",
+              email: guestInfo?.email || "",
+              phone: guestInfo?.phone || "",
+            }
+          : undefined,
+
+      specialRequest:
+        type === "hotel"
+          ? {
+              liftPreference: specialRequest?.liftPreference || "",
+              note: specialRequest?.note || "",
+            }
+          : undefined,
+
       pricePerUnit: unitPrice,
       totalPrice,
       referenceNo: generateReferenceNo(type),
@@ -174,17 +197,21 @@ const createBooking = async (req, res) => {
     });
 
     res.status(201).json(booking);
-  } catch (error) {
-    console.error("Create booking error:", error);
+    } catch (error) {
+      console.error("Create booking error:", error);
 
-    if (error.code === 11000) {
-      return res.status(400).json({
-        message: "Booking reference number already exists. Please try again.",
+      if (error.code === 11000) {
+        return res.status(400).json({
+          message: "Booking reference number already exists. Please try again.",
+        });
+      }
+
+      res.status(500).json({
+        message: "Server error",
+        error: error.message,
+        details: error.errors,
       });
     }
-
-    res.status(500).json({ message: "Server error" });
-  }
 };
 
 const cancelBooking = async (req, res) => {
@@ -305,6 +332,15 @@ const createBillplzBill = async (req, res) => {
     );
     formData.append("callback_url", callbackUrl);
     formData.append("redirect_url", redirectUrl);
+
+    console.log("Creating Billplz bill with:", {
+      billplzBaseUrl,
+      collectionId,
+      amountInSen,
+      callbackUrl,
+      redirectUrl,
+      hasApiKey: Boolean(apiKey),
+    });
 
     const billplzRes = await axios.post(`${billplzBaseUrl}/bills`, formData, {
       auth: {
