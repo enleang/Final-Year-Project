@@ -1,5 +1,6 @@
 const Booking = require("../models/Booking");
 const Trip = require("../models/Trip");
+const axios = require("axios");
 
 const generateReferenceNo = (type) => {
   const prefix = type === "hotel" ? "HTL" : "TPK";
@@ -249,9 +250,133 @@ const paySandboxBooking = async (req, res) => {
   }
 };
 
+const createBillplzBill = async (req, res) => {
+  try {
+    const { bookingId } = req.params;
+
+    const booking = await Booking.findById(bookingId).populate("trip");
+
+    if (!booking) {
+      return res.status(404).json({ message: "Booking not found" });
+    }
+
+    if (!isTripMember(booking.trip, req.user._id)) {
+      return res.status(403).json({
+        message: "Not allowed to pay for this booking",
+      });
+    }
+
+    if (booking.status === "cancelled") {
+      return res.status(400).json({
+        message: "Cannot pay for a cancelled booking",
+      });
+    }
+
+    if (booking.paymentStatus === "paid_simulated") {
+      return res.status(400).json({
+        message: "This booking is already paid",
+      });
+    }
+
+    const apiKey = process.env.BILLPLZ_API_KEY;
+    const collectionId = process.env.BILLPLZ_COLLECTION_ID;
+    const billplzBaseUrl =
+      process.env.BILLPLZ_BASE_URL || "https://www.billplz-sandbox.com/api/v3";
+
+    if (!apiKey || !collectionId) {
+      return res.status(500).json({
+        message: "Billplz sandbox is not configured",
+      });
+    }
+
+    const amountInSen = Math.round(Number(booking.totalPrice) * 100);
+
+    const callbackUrl = `${process.env.BACKEND_URL}/api/bookings/billplz/callback`;
+    const redirectUrl = `${process.env.FRONTEND_URL}/trips/${booking.trip._id}`;
+
+    const formData = new URLSearchParams();
+    formData.append("collection_id", collectionId);
+    formData.append("email", req.user.email || "sandbox@example.com");
+    formData.append("name", req.user.name || req.user.email || "Sandbox User");
+    formData.append("amount", amountInSen.toString());
+    formData.append(
+      "description",
+      `Sandbox booking payment: ${booking.itemName}`
+    );
+    formData.append("callback_url", callbackUrl);
+    formData.append("redirect_url", redirectUrl);
+
+    const billplzRes = await axios.post(`${billplzBaseUrl}/bills`, formData, {
+      auth: {
+        username: apiKey,
+        password: "",
+      },
+      headers: {
+        "Content-Type": "application/x-www-form-urlencoded",
+      },
+    });
+
+    booking.paymentStatus = "pending";
+    booking.paymentProvider = "billplz_sandbox";
+    booking.billplzBillId = billplzRes.data.id;
+    booking.billplzUrl = billplzRes.data.url;
+
+    await booking.save();
+
+    res.json({
+      message: "Billplz sandbox bill created",
+      billUrl: billplzRes.data.url,
+      booking,
+    });
+  } catch (error) {
+    console.error(
+      "Create Billplz bill error:",
+      error.response?.data || error.message
+    );
+
+    res.status(500).json({
+      message: "Failed to create Billplz sandbox bill",
+      error: error.response?.data || error.message,
+    });
+  }
+};
+
+const handleBillplzCallback = async (req, res) => {
+  try {
+    const billId = req.body.id || req.body.billplz_id;
+    const paid = req.body.paid === "true" || req.body.paid === true;
+
+    if (!billId) {
+      return res.status(400).json({ message: "Missing Billplz bill id" });
+    }
+
+    const booking = await Booking.findOne({ billplzBillId: billId });
+
+    if (!booking) {
+      return res.status(404).json({ message: "Booking not found for bill" });
+    }
+
+    if (paid) {
+      booking.paymentStatus = "paid_simulated";
+    } else {
+      booking.paymentStatus = "pending";
+    }
+
+    booking.paymentProvider = "billplz_sandbox";
+    await booking.save();
+
+    res.status(200).send("OK");
+  } catch (error) {
+    console.error("Billplz callback error:", error);
+    res.status(500).json({ message: "Server error" });
+  }
+};
+
 module.exports = {
   getTripBookings,
   createBooking,
   cancelBooking,
   paySandboxBooking,
+  createBillplzBill,
+  handleBillplzCallback,
 };

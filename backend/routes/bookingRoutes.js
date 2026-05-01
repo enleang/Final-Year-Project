@@ -6,12 +6,25 @@ const {
   createBooking,
   cancelBooking,
   paySandboxBooking,
+  createBillplzBill,
+  handleBillplzCallback,
 } = require("../controllers/bookingController");
 
 const { protect } = require("../middleware/authMiddleware");
 
+/*
+  Billplz callback route
+  No protect middleware here because Billplz server calls this endpoint.
+*/
+router.post("/billplz/callback", handleBillplzCallback);
+
+/*
+  Booking routes
+*/
 router.get("/trip/:tripId", protect, getTripBookings);
 router.post("/", protect, createBooking);
 router.patch("/:bookingId/cancel", protect, cancelBooking);
-route.patch("/:bookingId/pay-sandbox", protect, paySandboxBooking);
+router.patch("/:bookingId/pay-sandbox", protect, paySandboxBooking);
+router.post("/:bookingId/pay-billplz", protect, createBillplzBill);
+
 module.exports = router;

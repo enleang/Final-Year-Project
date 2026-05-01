@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import api from "../../services/api";
 
 const formatDate = (dateValue) => {
@@ -16,25 +16,25 @@ function TripBookingSummary({ tripId }) {
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState("");
 
-  const fetchBookings = async () => {
-    try {
-      setLoading(true);
-      setMessage("");
+  const fetchBookings = useCallback(async () => {
+        try {
+            setLoading(true);
+            setMessage("");
 
-      const res = await api.get(`/bookings/trip/${tripId}`);
-      setBookings(res.data);
-    } catch (error) {
-      setMessage(error.response?.data?.message || "Failed to load bookings.");
-    } finally {
-      setLoading(false);
-    }
-  };
+            const res = await api.get(`/bookings/trip/${tripId}`);
+            setBookings(res.data);
+        } catch (error) {
+            setMessage(error.response?.data?.message || "Failed to load bookings.");
+        } finally {
+            setLoading(false);
+        }
+    }, [tripId]);
 
   useEffect(() => {
-    if (tripId) {
-      fetchBookings();
-    }
-  }, [tripId]);
+  if (tripId) {
+    fetchBookings();
+  }
+}, [tripId, fetchBookings]);
 
   const handleCancelBooking = async (bookingId) => {
     const confirmCancel = window.confirm("Cancel this sandbox booking?");
@@ -49,6 +49,28 @@ function TripBookingSummary({ tripId }) {
       setMessage(error.response?.data?.message || "Failed to cancel booking.");
     }
   };
+
+  const handleBillplzPayment = async (bookingId) => {
+  const confirmPay = window.confirm(
+    "Proceed to Billplz sandbox payment? No real money will be charged."
+  );
+
+  if (!confirmPay) return;
+
+  try {
+    const res = await api.post(`/bookings/${bookingId}/pay-billplz`);
+
+    if (res.data.billUrl) {
+      window.location.href = res.data.billUrl;
+    } else {
+      setMessage("Billplz bill created, but payment URL was not returned.");
+    }
+  } catch (error) {
+    setMessage(
+      error.response?.data?.message || "Failed to create Billplz payment."
+    );
+  }
+};
 
   const handleSandboxPayment = async (bookingId) => {
   const confirmPay = window.confirm(
@@ -219,6 +241,17 @@ function TripBookingSummary({ tripId }) {
                         </button>
                     )}
 
+                    {booking.status !== "cancelled" &&
+                        booking.paymentStatus !== "paid_simulated" && (
+                            <button
+                            type="button"
+                            onClick={() => handleBillplzPayment(booking._id)}
+                            className="mt-4 w-full rounded-2xl bg-teal-600 px-4 py-3 text-sm font-black text-white hover:bg-teal-700"
+                            >
+                            Pay with Billplz Sandbox
+                            </button>
+                        )}
+
                   {booking.status !== "cancelled" && (
                     <button
                       type="button"
@@ -228,6 +261,7 @@ function TripBookingSummary({ tripId }) {
                       Cancel Booking
                     </button>
                   )}
+                  
                   
                   
                 </div>

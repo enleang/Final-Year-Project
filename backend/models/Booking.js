@@ -45,9 +45,9 @@ const bookingSchema = new mongoose.Schema(
     },
 
     rooms: {
-  type: Number,
-  default: 1,
-},
+        type: Number,
+        default: 1,
+    },
 
     quantity: {
       type: Number,
@@ -86,6 +86,16 @@ const bookingSchema = new mongoose.Schema(
       type: String,
       enum: ["internal_sandbox", "billplz_sandbox"],
       default: "internal_sandbox",
+    },
+
+    billplzBillId: {
+        type: String,
+        default: "",
+        },
+
+        billplzUrl: {
+        type: String,
+        default: "",
     },
   },
   { timestamps: true }
