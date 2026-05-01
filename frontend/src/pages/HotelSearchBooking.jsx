@@ -1089,21 +1089,23 @@ function HotelSearchBooking() {
                               × {rooms} room(s)
                             </p>
 
-                            <button
+                            <div className="mt-4 grid gap-2">
+                              <button
                                 type="button"
                                 onClick={() => openCheckout(room, "reserve")}
                                 className="w-full rounded-2xl bg-blue-600 px-5 py-3 text-sm font-black text-white transition hover:bg-blue-700"
-                            >
+                              >
                                 Reserve
-                            </button>
+                              </button>
 
-                            <button
+                              <button
                                 type="button"
                                 onClick={() => openCheckout(room, "cart")}
                                 className="w-full rounded-2xl bg-orange-500 px-5 py-3 text-sm font-black text-white transition hover:bg-orange-600"
-                            >
+                              >
                                 Add to Cart
-                            </button>
+                              </button>
+                            </div>
                           </div>
                         </div>
                       );
