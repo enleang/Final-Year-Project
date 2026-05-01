@@ -134,6 +134,8 @@ function BookingReceipt() {
   }`.trim();
 
   const isPaid = booking.paymentStatus === "paid_simulated";
+  const isPending = booking.paymentStatus === "pending";
+  const isUnpaid = booking.paymentStatus === "simulation_only";
 
   return (
     <div className="mx-auto max-w-5xl space-y-6 py-8">
@@ -150,20 +152,35 @@ function BookingReceipt() {
           className={`px-6 py-6 text-white ${
             isPaid
               ? "bg-gradient-to-br from-emerald-600 to-teal-700"
-              : "bg-gradient-to-br from-amber-500 to-orange-600"
+              : isPending
+              ? "bg-gradient-to-br from-amber-500 to-orange-600"
+              : "bg-gradient-to-br from-slate-700 to-slate-900"
           }`}
         >
           <p className="text-sm font-black uppercase tracking-wide opacity-90">
-            Hotel Booking Receipt
+            Hotel Booking
           </p>
 
           <h1 className="mt-2 text-3xl font-black">
-            {isPaid ? "Payment Confirmed" : "Payment Pending"}
+            {isPaid
+              ? "Payment Receipt"
+              : isPending
+              ? "Payment Pending"
+              : "Booking Details"}
           </h1>
 
           <p className="mt-2 text-sm opacity-90">
-            This is a sandbox booking receipt for FYP demonstration only.
+            {isPaid
+              ? "Your sandbox payment has been completed."
+              : isPending
+              ? "Your payment is waiting for confirmation."
+              : "This booking is saved but has not been paid yet."}
           </p>
+
+          <p className="text-sm font-black uppercase tracking-wide opacity-90">
+            {isPaid ? "Hotel Booking Receipt" : "Hotel Room Review"}
+          </p>
+
         </div>
 
         <div className="grid gap-6 p-6 lg:grid-cols-[1fr_320px]">
@@ -289,10 +306,18 @@ function BookingReceipt() {
                 </p>
                 <p
                   className={`mt-1 font-black ${
-                    isPaid ? "text-emerald-700" : "text-amber-700"
+                    isPaid
+                      ? "text-emerald-700"
+                      : isPending
+                      ? "text-amber-700"
+                      : "text-slate-700"
                   }`}
                 >
-                  {booking.paymentStatus}
+                  {isPaid
+                    ? "Paid"
+                    : isPending
+                    ? "Pending Payment"
+                    : "Unpaid"}
                 </p>
               </div>
 

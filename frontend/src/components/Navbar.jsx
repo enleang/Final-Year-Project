@@ -79,9 +79,11 @@ function Navbar() {
               <NavLink to="/login" className={navLinkClass}>
                 Login
               </NavLink>
-{/*<Link to="/itinerary" className="hover:text-teal-200">
-            My Itinerary
-          </Link>*/}
+
+                    {/*<Link to="/itinerary" className="hover:text-teal-200">
+                          My Itinerary
+                        </Link>*/}
+
               <Link
                 to="/register"
                 className="rounded-full bg-white px-4 py-2 text-sm font-black text-teal-700 shadow-sm transition hover:bg-teal-50"

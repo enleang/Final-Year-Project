@@ -481,7 +481,7 @@ function HotelCheckout() {
                 />
                 <span>
                   <span className="block font-bold text-slate-900">
-                    Pay later
+                    Save Room for Later
                   </span>
                   <span className="block text-sm text-slate-500">
                     Save this booking first and pay from Trip Detail later.
@@ -543,7 +543,7 @@ function HotelCheckout() {
             ? "Processing..."
             : guestForm.paymentMethod === "internal_sandbox"
             ? "Confirm Sandbox Booking"
-            : "Save Booking"}
+            : "Save Room for Later"}
           </button>
 
           <p className="mt-4 text-xs leading-5 text-slate-400">
