@@ -13,6 +13,7 @@ import TripDetail from "./pages/TripDetail";
 import HotelSearchBooking from "./pages/HotelSearchBooking";
 // import ThemeParkSearchBooking from "./pages/ThemeParkSearchBooking";
 import HotelCheckout from "./pages/HotelCheckout";
+import BookingReceipt from "./pages/BookingReceipt";
 
 function App() {
   return (
@@ -63,6 +64,8 @@ function App() {
             path="/trips/:tripId/bookings/hotels/checkout"
             element={<HotelCheckout />}
           />
+
+          <Route path="/trips/:tripId/bookings/:bookingId" element={<BookingReceipt />} />
         </Routes>
       </main>
     </div>

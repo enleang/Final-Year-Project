@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import api from "../../services/api";
 
 const formatDate = (dateValue) => {
@@ -15,13 +16,14 @@ function TripBookingSummary({ tripId }) {
   const [bookings, setBookings] = useState([]);
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState("");
+  const navigate = useNavigate();
 
   const fetchBookings = useCallback(async () => {
         try {
             setLoading(true);
             setMessage("");
 
-            const res = await api.get(`/activeBookings/trip/${tripId}`);
+            const res = await api.get(`/bookings/trip/${tripId}`);
             setBookings(res.data);
         } catch (error) {
             setMessage(error.response?.data?.message || "Failed to load bookings.");
@@ -42,7 +44,7 @@ function TripBookingSummary({ tripId }) {
     if (!confirmCancel) return;
 
     try {
-      await api.patch(`/activeBookings/${bookingId}/cancel`);
+      await api.patch(`/bookings/${bookingId}/cancel`);
       setMessage("Booking cancelled.");
       fetchBookings();
     } catch (error) {
@@ -58,7 +60,7 @@ function TripBookingSummary({ tripId }) {
   if (!confirmPay) return;
 
   try {
-    const res = await api.post(`/activeBookings/${bookingId}/pay-billplz`);
+    const res = await api.post(`/bookings/${bookingId}/pay-billplz`);
 
     if (res.data.billUrl) {
       window.location.href = res.data.billUrl;
@@ -80,7 +82,7 @@ function TripBookingSummary({ tripId }) {
   if (!confirmPay) return;
 
   try {
-    await api.patch(`/activeBookings/${bookingId}/pay-sandbox`);
+    await api.patch(`/bookings/${bookingId}/pay-sandbox`);
     setMessage("Sandbox payment completed.");
     fetchBookings();
   } catch (error) {
@@ -267,6 +269,14 @@ const activeBookings = bookings.filter((booking) => {
                       Cancel Booking
                     </button>
                   )}
+
+                  <button
+                    type="button"
+                    onClick={() => navigate(`/trips/${tripId}/bookings/${booking._id}`)}
+                    className="mt-4 w-full rounded-2xl bg-slate-900 px-4 py-3 text-sm font-black text-white hover:bg-slate-700"
+                  >
+                    View Receipt
+                  </button>
                 </div>
               </div>
             </article>

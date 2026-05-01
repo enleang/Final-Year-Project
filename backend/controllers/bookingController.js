@@ -319,8 +319,7 @@ const createBillplzBill = async (req, res) => {
     const amountInSen = Math.round(Number(booking.totalPrice) * 100);
 
     const callbackUrl = `${process.env.BACKEND_URL}/api/bookings/billplz/callback`;
-    const redirectUrl = `${process.env.FRONTEND_URL}/trips/${booking.trip._id}`;
-
+    const redirectUrl = `${process.env.FRONTEND_URL}/trips/${booking.trip._id}/bookings/${booking._id}?payment=success`;
     const formData = new URLSearchParams();
     formData.append("collection_id", collectionId);
     formData.append("email", req.user.email || "sandbox@example.com");
