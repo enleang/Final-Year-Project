@@ -117,26 +117,44 @@ const getMyTrips = async (req, res) => {
 
 const getTripById = async (req, res) => {
   try {
-    const trip = await Trip.findById(req.params.tripId)
-      .populate("owner", "name email")
-      .populate("unscheduledPlaces")
-      .populate({
-        path: "days.places",
-        model: "Place",
-      })
-      .populate("collaborators", "name email");
+    const trip = await Trip.findById(req.params.id)
+      .populate("owner", "name email profileImage avatar")
+      .populate("members.user", "name email profileImage avatar")
+      .populate("collaborators", "name email profileImage avatar");
 
-    if (!userCanAccessTrip(trip, req.user._id)) {
-      return res.status(404).json({
-        message: "Trip not found",
-      });
+    if (!trip) {
+      return res.status(404).json({ message: "Trip not found" });
     }
 
-    res.status(200).json(trip);
-  } catch (error) {
-    console.error("Get trip by ID error:", error);
+    const userId = String(req.user._id);
 
-    res.status(500).json({
+    const ownerId = trip.owner?._id ? String(trip.owner._id) : String(trip.owner);
+
+    const memberIds = Array.isArray(trip.members)
+      ? trip.members.map((member) =>
+          member?.user?._id ? String(member.user._id) : String(member.user)
+        )
+      : [];
+
+    const collaboratorIds = Array.isArray(trip.collaborators)
+      ? trip.collaborators.map((user) =>
+          user?._id ? String(user._id) : String(user)
+        )
+      : [];
+
+    const isAllowed =
+      ownerId === userId ||
+      memberIds.includes(userId) ||
+      collaboratorIds.includes(userId);
+
+    if (!isAllowed) {
+      return res.status(403).json({ message: "Not authorized to view this trip" });
+    }
+
+    return res.json(trip);
+  } catch (error) {
+    console.error("Get trip by id error:", error);
+    return res.status(500).json({
       message: "Failed to load trip",
       error: error.message,
     });

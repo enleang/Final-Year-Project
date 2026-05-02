@@ -21,6 +21,7 @@ import TripHeroCard from "../components/TripHeroCard";
 import InviteTripmatesModal from "../components/InviteTripmatesModal";
 import BookingEntryCard from "../components/bookings/BookingEntryCard";
 import TripBookingSummary from "../components/bookings/TripBookingSummary";
+import TripMembersPanel from "../components/trips/TripMembersPanel";
 
 const emptyCustomPlace = {
   name: "",

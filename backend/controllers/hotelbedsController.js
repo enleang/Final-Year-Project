@@ -3,9 +3,6 @@ const crypto = require("crypto");
 
 /* =========================================================
    HOTELBEDS AUTH HEADERS
-   Hotelbeds needs:
-   - Api-key
-   - X-Signature = SHA256(API_KEY + SECRET + timestamp)
 ========================================================= */
 const getHotelbedsHeaders = () => {
   const apiKey = process.env.HOTELBEDS_API_KEY;
@@ -23,6 +20,32 @@ const getHotelbedsHeaders = () => {
     Accept: "application/json",
     "Content-Type": "application/json",
   };
+};
+
+/* =========================================================
+   DATE HELPERS
+========================================================= */
+const isValidDateOnly = (value) => {
+  if (!value) return false;
+  return /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(new Date(value).getTime());
+};
+
+const getTodayDateOnly = () => {
+  return new Date().toISOString().slice(0, 10);
+};
+
+const isBeforeToday = (dateValue) => {
+  const today = new Date(getTodayDateOnly());
+  const date = new Date(dateValue);
+
+  today.setHours(0, 0, 0, 0);
+  date.setHours(0, 0, 0, 0);
+
+  return date < today;
+};
+
+const isCheckOutAfterCheckIn = (checkIn, checkOut) => {
+  return new Date(checkOut) > new Date(checkIn);
 };
 
 /* =========================================================
@@ -44,7 +67,7 @@ const testHotelbedsStatus = async (req, res) => {
       headers: getHotelbedsHeaders(),
     });
 
-    res.json({
+    return res.json({
       message: "Hotelbeds connection successful.",
       hotelbeds: hbRes.data,
     });
@@ -54,8 +77,9 @@ const testHotelbedsStatus = async (req, res) => {
       error.response?.data || error.message
     );
 
-    res.status(500).json({
+    return res.status(error.response?.status || 500).json({
       message: "Failed to connect to Hotelbeds.",
+      hotelbedsStatus: error.response?.status || 500,
       error: error.response?.data || error.message,
     });
   }
@@ -184,8 +208,6 @@ const fetchHotelbedsContentByCodes = async (hotelCodes) => {
 
 /* =========================================================
    PRICE NORMALIZATION
-   Hotelbeds test net rate can look very low for demo.
-   This keeps the UI price more realistic for FYP sandbox.
 ========================================================= */
 const calculateStayNights = (checkIn, checkOut) => {
   const start = new Date(checkIn);
@@ -204,10 +226,6 @@ const normalizeHotelbedsPrice = (rate, checkIn, checkOut) => {
   const rawPricePerNight =
     totalNet > 0 ? Math.round((totalNet / stayNights) * 100) / 100 : 0;
 
-  /*
-    If test price is too low, scale it for a more believable FYP display.
-    Example: RM 13.37 becomes RM 134.
-  */
   const displayPricePerNight =
     rawPricePerNight > 60
       ? rawPricePerNight
@@ -241,20 +259,36 @@ const searchHotelbedsAvailability = async (req, res) => {
       return res.status(500).json({
         message:
           "Hotelbeds API is not configured. Please set HOTELBEDS_API_KEY and HOTELBEDS_SECRET.",
+        hotels: [],
       });
     }
 
-    if (!checkIn || !checkOut) {
+    if (!isValidDateOnly(checkIn) || !isValidDateOnly(checkOut)) {
       return res.status(400).json({
-        message: "checkIn and checkOut are required.",
+        message:
+          "Invalid hotel stay dates. Please use YYYY-MM-DD format for check-in and check-out.",
+        hotels: [],
       });
     }
 
-    if (new Date(checkOut) <= new Date(checkIn)) {
+    if (isBeforeToday(checkIn)) {
       return res.status(400).json({
-        message: "checkOut must be after checkIn.",
+        message:
+          "Hotelbeds requires a future check-in date. Your selected trip date is in the past, so please choose a future hotel stay date.",
+        hotels: [],
       });
     }
+
+    if (!isCheckOutAfterCheckIn(checkIn, checkOut)) {
+      return res.status(400).json({
+        message: "Check-out date must be after check-in date.",
+        hotels: [],
+      });
+    }
+
+    const cleanDestinationCode = String(destinationCode || "KUL")
+      .trim()
+      .toUpperCase();
 
     const baseUrl =
       process.env.HOTELBEDS_BASE_URL || "https://api.test.hotelbeds.com";
@@ -266,15 +300,23 @@ const searchHotelbedsAvailability = async (req, res) => {
       },
       occupancies: [
         {
-          rooms: Number(rooms),
-          adults: Number(adults),
+          rooms: Number(rooms || 1),
+          adults: Number(adults || 2),
           children: 0,
         },
       ],
       destination: {
-        code: destinationCode,
+        code: cleanDestinationCode,
       },
     };
+
+    console.log("Hotelbeds availability request:", {
+      destinationCode: cleanDestinationCode,
+      checkIn,
+      checkOut,
+      adults,
+      rooms,
+    });
 
     const hbRes = await axios.post(
       `${baseUrl}/hotel-api/1.0/hotels`,
@@ -313,8 +355,10 @@ const searchHotelbedsAvailability = async (req, res) => {
           const price = normalizeHotelbedsPrice(rate, checkIn, checkOut);
 
           return {
-            id: `${hotel.code}-${room.code}-${rate.rateKey || rateIndex}`,
-            rateKey: rate.rateKey,
+            id: `${hotel.code}-${room.code || roomIndex}-${
+              rate.rateKey || rateIndex
+            }`,
+            rateKey: rate.rateKey || "",
 
             name: room.name || `Room Option ${roomIndex + 1}`,
             image: "",
@@ -364,7 +408,7 @@ const searchHotelbedsAvailability = async (req, res) => {
         getFullAddress(content) ||
         hotel.zoneName ||
         hotel.destinationName ||
-        `Destination ${destinationCode}`;
+        `Destination ${cleanDestinationCode}`;
 
       const imageUrl = content ? getMainHotelImage(content) : "";
       const facilities = content ? getHotelFacilities(content) : [];
@@ -373,18 +417,20 @@ const searchHotelbedsAvailability = async (req, res) => {
         content?.city?.content ||
         content?.destination?.name?.content ||
         hotel.destinationName ||
-        destinationCode;
+        cleanDestinationCode;
 
       const areaName =
         hotel.zoneName ||
-        content?.zone?.name ||
         content?.zone?.name?.content ||
-        destinationCode;
+        content?.zone?.name ||
+        cleanDestinationCode;
 
       const hotelClass = getHotelClass(content, hotel);
 
       return {
         id: hotelCode,
+        code: hotelCode,
+        hotelCode,
         source: "hotelbeds_test",
 
         name:
@@ -400,7 +446,7 @@ const searchHotelbedsAvailability = async (req, res) => {
           full: fullAddress,
           area: areaName,
           city: cityName,
-          state: hotel.destinationName || destinationCode,
+          state: hotel.destinationName || cleanDestinationCode,
           country: content?.countryCode || "Malaysia",
         },
 
@@ -410,10 +456,13 @@ const searchHotelbedsAvailability = async (req, res) => {
         },
 
         location: fullAddress,
-        state: hotel.destinationName || destinationCode,
+        state: hotel.destinationName || cleanDestinationCode,
         area: areaName,
+        destinationCode: cleanDestinationCode,
+        destinationLabel: hotel.destinationName || cleanDestinationCode,
 
         hotelClass,
+        rating: hotelClass,
 
         review: {
           score: null,
@@ -422,7 +471,8 @@ const searchHotelbedsAvailability = async (req, res) => {
         },
 
         image: imageUrl || "🏨",
-        images: imageUrl ? [imageUrl] : [],
+        imageUrl,
+        images: imageUrl ? [{ url: imageUrl }] : [],
 
         badges: [
           "Hotelbeds test data",
@@ -455,12 +505,16 @@ const searchHotelbedsAvailability = async (req, res) => {
 
         rooms: normalizedRooms,
         lowestPrice,
+        priceFrom: lowestPrice,
       };
     });
 
-    res.json({
+    return res.json({
       source: "hotelbeds_test",
-      destinationCode,
+      provider: "hotelbeds",
+      destinationCode: cleanDestinationCode,
+      checkIn,
+      checkOut,
       hotels,
       message:
         hotels.length > 0
@@ -470,14 +524,22 @@ const searchHotelbedsAvailability = async (req, res) => {
       contentMatchedCount: Object.keys(contentMap).length,
     });
   } catch (error) {
-    console.error(
-      "Hotelbeds availability error:",
-      error.response?.data || error.message
-    );
+    const status = error.response?.status || 500;
+    const hotelbedsError = error.response?.data || error.message;
 
-    res.status(500).json({
-      message: "Failed to search Hotelbeds availability.",
-      error: error.response?.data || error.message,
+    console.error("Hotelbeds availability error:", {
+      status,
+      error: hotelbedsError,
+    });
+
+    return res.status(status).json({
+      message:
+        hotelbedsError?.error?.message ||
+        hotelbedsError?.message ||
+        "Failed to search Hotelbeds availability.",
+      hotelbedsStatus: status,
+      error: hotelbedsError,
+      hotels: [],
     });
   }
 };
