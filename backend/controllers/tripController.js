@@ -933,6 +933,12 @@ const updateTripPlaceNote = async (req, res) => {
       });
     }
 
+    if (!note || !note.trim()) {
+      return res.status(400).json({
+        message: "Note cannot be empty.",
+      });
+    }
+
     const trip = await Trip.findById(tripId);
 
     if (!userCanAccessTrip(trip, req.user._id)) {
@@ -959,34 +965,25 @@ const updateTripPlaceNote = async (req, res) => {
       });
     }
 
-    const existingNote = (trip.placeNotes || []).find((item) => {
-      return item.place.toString() === placeId && item.dayId === dayId;
+    trip.placeNotes.push({
+      place: placeId,
+      dayId,
+      note: note.trim(),
+      createdBy: req.user._id,
+      updatedBy: req.user._id,
     });
-
-    if (existingNote) {
-      existingNote.note = note?.trim() || "";
-      existingNote.updatedBy = req.user._id;
-    } else {
-      trip.placeNotes.push({
-        place: placeId,
-        dayId,
-        note: note?.trim() || "",
-        createdBy: req.user._id,
-        updatedBy: req.user._id,
-      });
-    }
 
     await trip.save();
 
     const updatedTrip = await populateTrip(trip._id);
 
     return res.status(200).json({
-      message: "Stop note updated successfully",
+      message: "Note added successfully",
       trip: updatedTrip,
     });
   } catch (error) {
     return res.status(500).json({
-      message: "Failed to update stop note",
+      message: "Failed to add note",
       error: error.message,
     });
   }

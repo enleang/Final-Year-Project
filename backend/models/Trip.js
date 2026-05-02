@@ -73,7 +73,7 @@ const tripPlaceNoteSchema = new mongoose.Schema(
 
     note: {
       type: String,
-      default: "",
+      required: true,
       trim: true,
     },
 
@@ -133,18 +133,16 @@ const tripSchema = new mongoose.Schema(
       },
     ],
 
-    // The order inside this array is the invite/join order:
-    // owner first from owner field, then collaborator[0], collaborator[1], etc.
+    placeMeta: [tripPlaceMetaSchema],
+
+    placeNotes: [tripPlaceNoteSchema],
+
     collaborators: [
       {
         type: mongoose.Schema.Types.ObjectId,
         ref: "User",
       },
     ],
-
-    placeMeta: [tripPlaceMetaSchema],
-
-    placeNotes: [tripPlaceNoteSchema],
   },
   {
     timestamps: true,
