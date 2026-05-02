@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 
 import api from "../services/api";
+import SaveToTripDropdown from "../components/trips/SaveToTripDropdown";
 
 const getImage = (place) => {
   return (
@@ -52,33 +53,6 @@ function PlaceDetail() {
 
     fetchPlace();
   }, [id]);
-
-  const handleAddToItinerary = async () => {
-    const token = localStorage.getItem("token");
-    const isGuest = localStorage.getItem("guest") === "true";
-
-    if (isGuest || !token) {
-      showToast("Please login to save places into your itinerary.", "error");
-      return;
-    }
-
-    try {
-      const res = await api.post(
-        `/trip/${tripId}/places`,{
-        placeId,
-        dayId,})
-        {
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-        }
-      );
-
-      showToast(res.data.message || "Place added to itinerary.", "success");
-    } catch (error) {
-      showToast(error.response?.data?.message || "Failed to add place.", "error");
-    }
-  };
 
   if (loading) {
     return <p className="py-10 text-center">Loading place details...</p>;
@@ -219,22 +193,17 @@ function PlaceDetail() {
 
           <aside className="h-fit rounded-[2rem] border border-slate-200 bg-white p-5 shadow-sm">
             <h2 className="text-xl font-black text-slate-900">
-              Plan this stop
+              Save this stop
             </h2>
 
             <p className="mt-2 text-sm leading-6 text-slate-500">
-              Add this place to your itinerary first. Later we will improve this
-              to let users choose a trip and day directly.
+              Save this place into an existing trip, or create a new plan and
+              add it immediately.
             </p>
 
-            <button
-              type="button"
-              onClick={handleAddToItinerary}
-              className="mt-5 flex w-full items-center justify-center gap-2 rounded-2xl bg-teal-700 px-5 py-3 text-sm font-black text-white hover:bg-teal-800"
-            >
-              <CalendarPlus size={18} />
-              Add to Itinerary
-            </button>
+            <div className="mt-5">
+              <SaveToTripDropdown placeId={place._id} buttonLabel="Save" />
+            </div>
 
             {place.website && (
               <a
@@ -249,9 +218,7 @@ function PlaceDetail() {
             )}
 
             <div className="mt-5 rounded-2xl bg-amber-50 p-4">
-              <p className="text-sm font-bold text-amber-800">
-                Travel note
-              </p>
+              <p className="text-sm font-bold text-amber-800">Travel note</p>
               <p className="mt-1 text-xs leading-5 text-amber-700">
                 Opening hours and phone numbers should be verified before actual
                 travel because they may change.
@@ -273,9 +240,7 @@ function InfoCard({ icon, label, value }) {
         </div>
 
         <div>
-          <p className="text-xs font-black uppercase text-slate-400">
-            {label}
-          </p>
+          <p className="text-xs font-black uppercase text-slate-400">{label}</p>
 
           <p className="mt-1 text-sm font-bold text-slate-800">
             {value || "-"}

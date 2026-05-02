@@ -1,14 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import {
-  Compass,
-  MapPin,
-  Search,
-  Sparkles,
-  Star,
-} from "lucide-react";
+import { Compass, MapPin, Search, Sparkles, Star } from "lucide-react";
 
 import api from "../services/api";
+import SaveToTripDropdown from "../components/trips/SaveToTripDropdown";
 
 const states = [
   "All",
@@ -63,7 +58,6 @@ function Explore() {
         setLoading(true);
         setMessage("");
 
-        // Custom places are hidden by backend by default.
         const res = await api.get("/places");
         setPlaces(res.data || []);
       } catch (error) {
@@ -78,6 +72,8 @@ function Explore() {
 
   const filteredPlaces = useMemo(() => {
     return places.filter((place) => {
+      if (place.isCustom) return false;
+
       const keyword = search.trim().toLowerCase();
 
       const matchesSearch =
@@ -136,9 +132,9 @@ function Explore() {
               </div>
 
               <div>
-                <p className="text-sm font-black">Public places only</p>
+                <p className="text-sm font-black">Save places to trips</p>
                 <p className="mt-1 text-xs leading-5 text-teal-50">
-                  Personal custom places are hidden from Explore.
+                  Create a new plan or save a place into an existing trip.
                 </p>
               </div>
             </div>
@@ -201,9 +197,7 @@ function Explore() {
         </div>
       ) : displayedPlaces.length === 0 ? (
         <div className="rounded-[2rem] bg-white p-10 text-center shadow-sm">
-          <h2 className="text-xl font-black text-slate-900">
-            No place found
-          </h2>
+          <h2 className="text-xl font-black text-slate-900">No place found</h2>
           <p className="mt-1 text-sm text-slate-500">
             Try another search keyword, state, or category.
           </p>
@@ -242,43 +236,49 @@ function Explore() {
 
 function PlaceCard({ place, onClick }) {
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="group overflow-hidden rounded-[2rem] border border-slate-200 bg-white text-left shadow-sm transition hover:-translate-y-1 hover:shadow-xl"
-    >
-      <div className="relative h-56 overflow-hidden bg-slate-100">
-        <img
-          src={getImage(place)}
-          alt={place.name}
-          className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
-        />
+    <article className="group overflow-visible rounded-[2rem] border border-slate-200 bg-white shadow-sm transition hover:-translate-y-1 hover:shadow-xl">
+      <button
+        type="button"
+        onClick={onClick}
+        className="block w-full overflow-hidden rounded-t-[2rem] text-left"
+      >
+        <div className="relative h-56 overflow-hidden bg-slate-100">
+          <img
+            src={getImage(place)}
+            alt={place.name}
+            className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
+          />
 
-        <div className="absolute left-4 top-4 flex flex-wrap gap-2">
-          {place.featured && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-yellow-400 px-3 py-1 text-xs font-black text-yellow-950 shadow-sm">
-              <Star size={13} fill="currentColor" />
-              Featured
+          <div className="absolute left-4 top-4 flex flex-wrap gap-2">
+            {place.featured && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-yellow-400 px-3 py-1 text-xs font-black text-yellow-950 shadow-sm">
+                <Star size={13} fill="currentColor" />
+                Featured
+              </span>
+            )}
+
+            <span className="rounded-full bg-white/95 px-3 py-1 text-xs font-black text-slate-700 shadow-sm">
+              {place.category}
             </span>
-          )}
-
-          <span className="rounded-full bg-white/95 px-3 py-1 text-xs font-black text-slate-700 shadow-sm">
-            {place.category}
-          </span>
+          </div>
         </div>
-      </div>
 
-      <div className="p-5">
-        <h3 className="line-clamp-1 text-xl font-black text-slate-900">
-          {place.name}
-        </h3>
+        <div className="p-5 pb-3">
+          <h3 className="line-clamp-1 text-xl font-black text-slate-900">
+            {place.name}
+          </h3>
 
-        <p className="mt-2 flex items-center gap-2 text-sm font-bold text-slate-500">
-          <MapPin size={16} className="text-teal-700" />
-          {place.state}
-        </p>
+          <p className="mt-2 flex items-center gap-2 text-sm font-bold text-slate-500">
+            <MapPin size={16} className="text-teal-700" />
+            {place.state}
+          </p>
+        </div>
+      </button>
+
+      <div className="flex justify-end px-5 pb-5">
+        <SaveToTripDropdown placeId={place._id} />
       </div>
-    </button>
+    </article>
   );
 }
 
