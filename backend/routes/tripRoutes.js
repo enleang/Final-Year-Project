@@ -26,8 +26,8 @@ router.get("/:tripId", protect, getTripById);
 router.put("/:tripId", protect, updateTrip);
 router.delete("/:tripId", protect, deleteTrip);
 
-router.post("/:tripId/add-place", protect, addExistingPlaceToTrip);
 router.post("/:tripId/custom-place", protect, addCustomPlaceToTrip);
+router.post("/:tripId/places", protect, addExistingPlaceToTrip);
 router.delete("/:tripId/remove-place", protect, removePlaceFromTrip);
 router.put("/:tripId/reorder", protect, reorderTripPlaces);
 router.put("/:tripId/optimize-day", protect, optimizeTripDayRoute);

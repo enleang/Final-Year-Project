@@ -53,6 +53,43 @@ const placeSchema = new mongoose.Schema(
       default: 0,
     },
 
+    openingHours: {
+      type: String,
+      default: "Please check official opening hours before visiting.",
+      trim: true,
+    },
+
+    phone: {
+      type: String,
+      default: "Not available",
+      trim: true,
+    },
+
+    website: {
+      type: String,
+      default: "",
+      trim: true,
+    },
+
+    duration: {
+      type: String,
+      default: "",
+      trim: true,
+    },
+
+    bestTimeToVisit: {
+      type: String,
+      default: "",
+      trim: true,
+    },
+
+    tags: [
+      {
+        type: String,
+        trim: true,
+      },
+    ],
+
     featured: {
       type: Boolean,
       default: false,

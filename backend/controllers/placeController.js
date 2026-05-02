@@ -3,15 +3,21 @@ const Place = require("../models/Place");
 
 const getAllPlaces = async (req, res) => {
   try {
-    const { state, category, search, featured } = req.query;
+    const { state, category, search, featured, includeCustom } = req.query;
 
     const filter = {};
 
-    if (state) {
+    // By default, Explore should NOT show custom places.
+    // Custom places are personal/private user-added locations.
+    if (includeCustom !== "true") {
+      filter.isCustom = { $ne: true };
+    }
+
+    if (state && state !== "All") {
       filter.state = new RegExp(`^${state}$`, "i");
     }
 
-    if (category) {
+    if (category && category !== "All") {
       filter.category = new RegExp(`^${category}$`, "i");
     }
 
@@ -25,15 +31,16 @@ const getAllPlaces = async (req, res) => {
         { state: { $regex: search, $options: "i" } },
         { category: { $regex: search, $options: "i" } },
         { description: { $regex: search, $options: "i" } },
+        { locationName: { $regex: search, $options: "i" } },
+        { tags: { $regex: search, $options: "i" } },
       ];
     }
 
-    console.log("req.query =", req.query);
-    console.log("filter =", filter);
-
-    const places = await Place.find(filter).sort({ createdAt: -1 });
-
-    console.log("places found =", places.length);
+    const places = await Place.find(filter).sort({
+      featured: -1,
+      state: 1,
+      name: 1,
+    });
 
     res.status(200).json(places);
   } catch (error) {
@@ -78,6 +85,12 @@ const createPlace = async (req, res) => {
       locationName,
       coordinates,
       estimatedCost,
+      openingHours,
+      phone,
+      website,
+      duration,
+      bestTimeToVisit,
+      tags,
       featured,
     } = req.body;
 
@@ -105,6 +118,12 @@ const createPlace = async (req, res) => {
       locationName,
       coordinates,
       estimatedCost,
+      openingHours,
+      phone,
+      website,
+      duration,
+      bestTimeToVisit,
+      tags: Array.isArray(tags) ? tags : [],
       featured: featured === true || featured === "true",
     });
 
@@ -127,6 +146,10 @@ const updatePlace = async (req, res) => {
     if (updateData.featured !== undefined) {
       updateData.featured =
         updateData.featured === true || updateData.featured === "true";
+    }
+
+    if (updateData.tags && !Array.isArray(updateData.tags)) {
+      updateData.tags = [];
     }
 
     const updatedPlace = await Place.findByIdAndUpdate(

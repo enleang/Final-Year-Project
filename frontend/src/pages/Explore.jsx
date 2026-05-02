@@ -1,101 +1,284 @@
-import { Link } from "react-router-dom";
+import { useEffect, useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import {
+  Compass,
+  MapPin,
+  Search,
+  Sparkles,
+  Star,
+} from "lucide-react";
+
+import api from "../services/api";
 
 const states = [
-  {
-    name: "Kuala Lumpur",
-    image: "https://images.unsplash.com/photo-1508964942454-1a56651d54ac?auto=format&fit=crop&w=800&q=80",
-    description: "Modern city attractions, landmarks, shopping, and food.",
-    featured: true,
-  },
-  {
-    name: "Penang",
-    image: "https://images.unsplash.com/photo-1583508915901-b5f84c1dcde1?auto=format&fit=crop&w=800&q=80",
-    description: "Famous for heritage streets, local food, and culture.",
-    featured: true,
-  },
-  {
-    name: "Melaka",
-    image: "https://images.unsplash.com/photo-1596422846543-75c6fc197f07?auto=format&fit=crop&w=800&q=80",
-    description: "Historical city with unique architecture and traditions.",
-    featured: true,
-  },
-  { name: "Johor", description: "Theme parks, islands, shopping, and local food." },
-  { name: "Kedah", description: "Rice fields, Langkawi beaches, and nature." },
-  { name: "Kelantan", description: "Traditional culture, crafts, and local cuisine." },
-  { name: "Negeri Sembilan", description: "Minangkabau culture and peaceful attractions." },
-  { name: "Pahang", description: "Highlands, national parks, and beaches." },
-  { name: "Perak", description: "Caves, old towns, food, and heritage." },
-  { name: "Perlis", description: "Small peaceful state with nature and local charm." },
-  { name: "Sabah", description: "Mountains, islands, wildlife, and adventure." },
-  { name: "Sarawak", description: "Rainforests, longhouses, caves, and culture." },
-  { name: "Selangor", description: "Urban attractions, nature parks, and food spots." },
-  { name: "Terengganu", description: "Beautiful islands, beaches, and Malay traditions." },
+  "All",
+  "Kuala Lumpur",
+  "Selangor",
+  "Penang",
+  "Melaka",
+  "Johor",
+  "Kedah",
+  "Pahang",
+  "Perak",
+  "Sabah",
+  "Sarawak",
 ];
 
+const categories = [
+  "All",
+  "City Landmark",
+  "Theme Park",
+  "Nature",
+  "Culture",
+  "Food Street",
+  "Historical Site",
+  "Religious Site",
+  "Family Activity",
+  "Beach",
+  "Island",
+  "Entertainment",
+];
+
+const getImage = (place) => {
+  return (
+    place.image ||
+    "https://images.unsplash.com/photo-1500530855697-b586d89ba3ee?auto=format&fit=crop&w=1200&q=80"
+  );
+};
+
 function Explore() {
-  const featuredStates = states.filter((state) => state.featured);
-  const allStates = states.filter((state) => !state.featured);
+  const navigate = useNavigate();
+
+  const [places, setPlaces] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [message, setMessage] = useState("");
+
+  const [search, setSearch] = useState("");
+  const [selectedState, setSelectedState] = useState("All");
+  const [selectedCategory, setSelectedCategory] = useState("All");
+
+  useEffect(() => {
+    const fetchPlaces = async () => {
+      try {
+        setLoading(true);
+        setMessage("");
+
+        // Custom places are hidden by backend by default.
+        const res = await api.get("/places");
+        setPlaces(res.data || []);
+      } catch (error) {
+        setMessage(error.response?.data?.message || "Failed to load places.");
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    fetchPlaces();
+  }, []);
+
+  const filteredPlaces = useMemo(() => {
+    return places.filter((place) => {
+      const keyword = search.trim().toLowerCase();
+
+      const matchesSearch =
+        !keyword ||
+        place.name?.toLowerCase().includes(keyword) ||
+        place.state?.toLowerCase().includes(keyword) ||
+        place.category?.toLowerCase().includes(keyword) ||
+        place.description?.toLowerCase().includes(keyword) ||
+        place.locationName?.toLowerCase().includes(keyword) ||
+        place.tags?.some((tag) => tag.toLowerCase().includes(keyword));
+
+      const matchesState =
+        selectedState === "All" || place.state === selectedState;
+
+      const matchesCategory =
+        selectedCategory === "All" || place.category === selectedCategory;
+
+      return matchesSearch && matchesState && matchesCategory;
+    });
+  }, [places, search, selectedState, selectedCategory]);
+
+  const featuredPlaces = useMemo(() => {
+    return filteredPlaces.filter((place) => place.featured).slice(0, 6);
+  }, [filteredPlaces]);
+
+  const otherPlaces = useMemo(() => {
+    return filteredPlaces.filter((place) => !place.featured);
+  }, [filteredPlaces]);
+
+  const displayedPlaces = [...featuredPlaces, ...otherPlaces];
 
   return (
     <div className="space-y-10">
-      <section className="text-center py-10">
-        <h1 className="text-4xl font-bold text-slate-800 mb-3">
-          Explore Malaysia
-        </h1>
-        <p className="text-slate-600 max-w-2xl mx-auto">
-          Discover popular destinations, restaurants, culture, and history across Malaysia.
-        </p>
-      </section>
+      <section className="overflow-hidden rounded-[2.5rem] bg-gradient-to-br from-teal-800 via-emerald-700 to-cyan-700 px-6 py-10 text-white shadow-sm md:px-10">
+        <div className="grid gap-8 lg:grid-cols-[1fr_360px] lg:items-end">
+          <div>
+            <div className="inline-flex items-center gap-2 rounded-full bg-white/15 px-4 py-2 text-sm font-black uppercase tracking-wide text-teal-50 backdrop-blur">
+              <Compass size={18} />
+              Explore Malaysia
+            </div>
 
-      <section>
-        <h2 className="text-2xl font-bold text-slate-800 mb-5">
-          Top States to Visit
-        </h2>
+            <h1 className="mt-6 max-w-3xl text-4xl font-black tracking-tight md:text-6xl">
+              Discover places for your next trip.
+            </h1>
 
-        <div className="grid gap-6 md:grid-cols-3">
-          {featuredStates.map((state) => (
-            <Link
-              key={state.name}
-              to={`/explore/${encodeURIComponent(state.name)}`}
-              className="bg-white rounded-2xl shadow hover:shadow-lg transition overflow-hidden"
-            >
-              <img
-                src={state.image}
-                alt={state.name}
-                className="h-52 w-full object-cover"
-              />
-              <div className="p-5">
-                <h3 className="text-xl font-bold text-slate-800 mb-2">
-                  {state.name}
-                </h3>
-                <p className="text-slate-600">{state.description}</p>
+            <p className="mt-5 max-w-2xl text-sm leading-7 text-teal-50 md:text-base">
+              Browse attractions, food streets, theme parks, nature spots, and
+              cultural places across Malaysia.
+            </p>
+          </div>
+
+          <div className="rounded-[2rem] bg-white/15 p-5 backdrop-blur">
+            <div className="flex items-center gap-3">
+              <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-white text-teal-700">
+                <Sparkles size={24} />
               </div>
-            </Link>
-          ))}
+
+              <div>
+                <p className="text-sm font-black">Public places only</p>
+                <p className="mt-1 text-xs leading-5 text-teal-50">
+                  Personal custom places are hidden from Explore.
+                </p>
+              </div>
+            </div>
+          </div>
         </div>
-      </section>
 
-      <section>
-        <h2 className="text-2xl font-bold text-slate-800 mb-5">
-          All States
-        </h2>
+        <div className="mt-8 rounded-[2rem] bg-white p-4 text-slate-900 shadow-xl">
+          <div className="grid gap-3 lg:grid-cols-[1fr_220px_220px]">
+            <div className="relative">
+              <Search
+                size={20}
+                className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400"
+              />
 
-        <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-          {allStates.map((state) => (
-            <Link
-              key={state.name}
-              to={`/explore/${encodeURIComponent(state.name)}`}
-              className="bg-white rounded-2xl shadow p-5 hover:shadow-lg transition border border-slate-100"
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search place, state, category..."
+                className="w-full rounded-2xl border border-slate-200 px-4 py-3 pl-12 text-sm font-semibold outline-none focus:border-teal-500"
+              />
+            </div>
+
+            <select
+              value={selectedState}
+              onChange={(e) => setSelectedState(e.target.value)}
+              className="rounded-2xl border border-slate-200 px-4 py-3 text-sm font-semibold outline-none focus:border-teal-500"
             >
-              <h3 className="text-lg font-bold text-slate-800 mb-2">
-                {state.name}
-              </h3>
-              <p className="text-sm text-slate-600">{state.description}</p>
-            </Link>
-          ))}
+              {states.map((state) => (
+                <option key={state} value={state}>
+                  {state === "All" ? "All States" : state}
+                </option>
+              ))}
+            </select>
+
+            <select
+              value={selectedCategory}
+              onChange={(e) => setSelectedCategory(e.target.value)}
+              className="rounded-2xl border border-slate-200 px-4 py-3 text-sm font-semibold outline-none focus:border-teal-500"
+            >
+              {categories.map((category) => (
+                <option key={category} value={category}>
+                  {category === "All" ? "All Categories" : category}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
       </section>
+
+      {message && (
+        <div className="rounded-2xl bg-amber-100 px-4 py-3 text-sm font-bold text-amber-800">
+          {message}
+        </div>
+      )}
+
+      {loading ? (
+        <div className="rounded-[2rem] bg-white p-10 text-center text-sm font-semibold text-slate-500 shadow-sm">
+          Loading Malaysia places...
+        </div>
+      ) : displayedPlaces.length === 0 ? (
+        <div className="rounded-[2rem] bg-white p-10 text-center shadow-sm">
+          <h2 className="text-xl font-black text-slate-900">
+            No place found
+          </h2>
+          <p className="mt-1 text-sm text-slate-500">
+            Try another search keyword, state, or category.
+          </p>
+        </div>
+      ) : (
+        <section>
+          <div className="mb-5 flex flex-col justify-between gap-3 md:flex-row md:items-end">
+            <div>
+              <p className="text-sm font-black uppercase tracking-wide text-teal-700">
+                Malaysia Places
+              </p>
+              <h2 className="mt-1 text-3xl font-black text-slate-900">
+                Explore attractions
+              </h2>
+            </div>
+
+            <p className="text-sm font-bold text-slate-400">
+              {displayedPlaces.length} result(s)
+            </p>
+          </div>
+
+          <div className="grid gap-6 sm:grid-cols-2 xl:grid-cols-3">
+            {displayedPlaces.map((place) => (
+              <PlaceCard
+                key={place._id}
+                place={place}
+                onClick={() => navigate(`/places/${place._id}`)}
+              />
+            ))}
+          </div>
+        </section>
+      )}
     </div>
+  );
+}
+
+function PlaceCard({ place, onClick }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="group overflow-hidden rounded-[2rem] border border-slate-200 bg-white text-left shadow-sm transition hover:-translate-y-1 hover:shadow-xl"
+    >
+      <div className="relative h-56 overflow-hidden bg-slate-100">
+        <img
+          src={getImage(place)}
+          alt={place.name}
+          className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
+        />
+
+        <div className="absolute left-4 top-4 flex flex-wrap gap-2">
+          {place.featured && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-yellow-400 px-3 py-1 text-xs font-black text-yellow-950 shadow-sm">
+              <Star size={13} fill="currentColor" />
+              Featured
+            </span>
+          )}
+
+          <span className="rounded-full bg-white/95 px-3 py-1 text-xs font-black text-slate-700 shadow-sm">
+            {place.category}
+          </span>
+        </div>
+      </div>
+
+      <div className="p-5">
+        <h3 className="line-clamp-1 text-xl font-black text-slate-900">
+          {place.name}
+        </h3>
+
+        <p className="mt-2 flex items-center gap-2 text-sm font-bold text-slate-500">
+          <MapPin size={16} className="text-teal-700" />
+          {place.state}
+        </p>
+      </div>
+    </button>
   );
 }
 
