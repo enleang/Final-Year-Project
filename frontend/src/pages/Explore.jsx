@@ -5,6 +5,34 @@ import { Compass, MapPin, Search, Sparkles, Star } from "lucide-react";
 import api from "../services/api";
 import SaveToTripDropdown from "../components/trips/SaveToTripDropdown";
 
+const DEFAULT_PLACE_IMAGE =
+  "https://images.unsplash.com/photo-1500530855697-b586d89ba3ee?auto=format&fit=crop&w=1200&q=80";
+
+const CATEGORY_FALLBACK_IMAGES = {
+  "City Landmark":
+    "https://images.unsplash.com/photo-1512453979798-5ea266f8880c?auto=format&fit=crop&w=1200&q=80",
+  "Theme Park":
+    "https://images.unsplash.com/photo-1563911302283-d2bc129e7570?auto=format&fit=crop&w=1200&q=80",
+  Nature:
+    "https://images.unsplash.com/photo-1441974231531-c6227db76b6e?auto=format&fit=crop&w=1200&q=80",
+  Culture:
+    "https://images.unsplash.com/photo-1519225421980-715cb0215aed?auto=format&fit=crop&w=1200&q=80",
+  "Food Street":
+    "https://images.unsplash.com/photo-1555396273-367ea4eb4db5?auto=format&fit=crop&w=1200&q=80",
+  "Historical Site":
+    "https://images.unsplash.com/photo-1524492412937-b28074a5d7da?auto=format&fit=crop&w=1200&q=80",
+  "Religious Site":
+    "https://images.unsplash.com/photo-1518002054494-3a6f94352e9d?auto=format&fit=crop&w=1200&q=80",
+  "Family Activity":
+    "https://images.unsplash.com/photo-1544551763-46a013bb70d5?auto=format&fit=crop&w=1200&q=80",
+  Beach:
+    "https://images.unsplash.com/photo-1507525428034-b723cf961d3e?auto=format&fit=crop&w=1200&q=80",
+  Island:
+    "https://images.unsplash.com/photo-1507525428034-b723cf961d3e?auto=format&fit=crop&w=1200&q=80",
+  Entertainment:
+    "https://images.unsplash.com/photo-1500534314209-a25ddb2bd429?auto=format&fit=crop&w=1200&q=80",
+};
+
 const states = [
   "All",
   "Kuala Lumpur",
@@ -34,11 +62,21 @@ const categories = [
   "Entertainment",
 ];
 
-const getImage = (place) => {
-  return (
-    place.image ||
-    "https://images.unsplash.com/photo-1500530855697-b586d89ba3ee?auto=format&fit=crop&w=1200&q=80"
-  );
+const getPlaceImage = (place) => {
+  if (place.image && place.image.trim()) {
+    return place.image;
+  }
+
+  return CATEGORY_FALLBACK_IMAGES[place.category] || DEFAULT_PLACE_IMAGE;
+};
+
+const handlePlaceImageError = (e, place) => {
+  const fallback =
+    CATEGORY_FALLBACK_IMAGES[place.category] || DEFAULT_PLACE_IMAGE;
+
+  if (e.currentTarget.src !== fallback) {
+    e.currentTarget.src = fallback;
+  }
 };
 
 function Explore() {
@@ -134,7 +172,7 @@ function Explore() {
               <div>
                 <p className="text-sm font-black">Save places to trips</p>
                 <p className="mt-1 text-xs leading-5 text-teal-50">
-                  Create a new plan or save a place into an existing trip.
+                  Click the + button to save a place into an existing trip or create a new plan.
                 </p>
               </div>
             </div>
@@ -236,17 +274,18 @@ function Explore() {
 
 function PlaceCard({ place, onClick }) {
   return (
-    <article className="group overflow-visible rounded-[2rem] border border-slate-200 bg-white shadow-sm transition hover:-translate-y-1 hover:shadow-xl">
+    <article className="relative overflow-hidden rounded-[2rem] border border-slate-200 bg-white shadow-sm transition hover:-translate-y-1 hover:shadow-xl">
       <button
         type="button"
         onClick={onClick}
-        className="block w-full overflow-hidden rounded-t-[2rem] text-left"
+        className="block w-full text-left"
       >
-        <div className="relative h-56 overflow-hidden bg-slate-100">
+        <div className="relative h-56 overflow-hidden rounded-t-[2rem] bg-slate-100">
           <img
-            src={getImage(place)}
+            src={getPlaceImage(place)}
             alt={place.name}
-            className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
+            onError={(e) => handlePlaceImageError(e, place)}
+            className="h-full w-full object-cover"
           />
 
           <div className="absolute left-4 top-4 flex flex-wrap gap-2">
@@ -263,7 +302,7 @@ function PlaceCard({ place, onClick }) {
           </div>
         </div>
 
-        <div className="p-5 pb-3">
+        <div className="p-5 pr-20">
           <h3 className="line-clamp-1 text-xl font-black text-slate-900">
             {place.name}
           </h3>
@@ -275,7 +314,7 @@ function PlaceCard({ place, onClick }) {
         </div>
       </button>
 
-      <div className="flex justify-end px-5 pb-5">
+      <div className="absolute bottom-5 right-5">
         <SaveToTripDropdown placeId={place._id} />
       </div>
     </article>

@@ -1,38 +1,45 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   CalendarDays,
-  CheckCircle2,
-  ChevronDown,
+  ChevronLeft,
   Loader2,
   Plus,
-  Save,
   X,
 } from "lucide-react";
 import api from "../../services/api";
 
-const getDateInputValue = (value) => {
-  if (!value) return "";
-  return String(value).slice(0, 10);
-};
+const MENU_WIDTH = 320;
 
 const formatDate = (value) => {
   if (!value) return "";
 
-  return new Date(value).toLocaleDateString("en-MY", {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+
+  return date.toLocaleDateString("en-MY", {
     day: "numeric",
     month: "short",
     year: "numeric",
   });
 };
 
-function SaveToTripDropdown({ placeId, buttonLabel = "Save" }) {
+function SaveToTripDropdown({ placeId, onSaved }) {
+  const buttonRef = useRef(null);
+
   const [open, setOpen] = useState(false);
-  const [trips, setTrips] = useState([]);
+  const [menuStyle, setMenuStyle] = useState({
+    top: 0,
+    left: 0,
+  });
+
   const [loadingTrips, setLoadingTrips] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [trips, setTrips] = useState([]);
   const [message, setMessage] = useState("");
+
+  const [view, setView] = useState("list");
   const [selectedTrip, setSelectedTrip] = useState(null);
-  const [showCreateForm, setShowCreateForm] = useState(false);
 
   const [newTripTitle, setNewTripTitle] = useState("");
   const [newTripStartDate, setNewTripStartDate] = useState("");
@@ -47,9 +54,46 @@ function SaveToTripDropdown({ placeId, buttonLabel = "Save" }) {
     });
   }, [trips]);
 
+  const resetState = () => {
+    setView("list");
+    setSelectedTrip(null);
+    setMessage("");
+    setNewTripTitle("");
+    setNewTripStartDate("");
+    setNewTripEndDate("");
+  };
+
+  const closeDropdown = () => {
+    setOpen(false);
+    resetState();
+  };
+
+  const updatePosition = () => {
+    if (!buttonRef.current) return;
+
+    const rect = buttonRef.current.getBoundingClientRect();
+
+    const approximateMenuHeight =
+      view === "create" ? 360 : view === "days" ? 320 : 340;
+
+    let left = rect.right - MENU_WIDTH;
+    left = Math.max(12, Math.min(left, window.innerWidth - MENU_WIDTH - 12));
+
+    let top = rect.bottom + 12;
+
+    if (top + approximateMenuHeight > window.innerHeight - 12) {
+      top = Math.max(12, rect.top - approximateMenuHeight - 12);
+    }
+
+    setMenuStyle({
+      top,
+      left,
+    });
+  };
+
   const fetchTrips = async () => {
     if (!token || isGuest) {
-      setMessage("Please login to save this place.");
+      setMessage("Please login first to save places into a trip.");
       return;
     }
 
@@ -65,7 +109,7 @@ function SaveToTripDropdown({ placeId, buttonLabel = "Save" }) {
 
       setTrips(res.data || []);
     } catch (error) {
-      setMessage(error.response?.data?.message || "Failed to load your trips.");
+      setMessage(error.response?.data?.message || "Failed to load trips.");
     } finally {
       setLoadingTrips(false);
     }
@@ -74,20 +118,53 @@ function SaveToTripDropdown({ placeId, buttonLabel = "Save" }) {
   useEffect(() => {
     if (open) {
       fetchTrips();
+      updatePosition();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
-  const closeDropdown = () => {
-    setOpen(false);
-    setSelectedTrip(null);
-    setShowCreateForm(false);
-    setMessage("");
-  };
+  useEffect(() => {
+    if (!open) return;
 
-  const addPlaceToTrip = async (tripId, dayId = null) => {
+    updatePosition();
+
+    const handleResize = () => updatePosition();
+    const handleScroll = () => updatePosition();
+    const handleKeyDown = (e) => {
+      if (e.key === "Escape") {
+        closeDropdown();
+      }
+    };
+
+    const handleClickOutside = (e) => {
+      if (!buttonRef.current) return;
+
+      const menuElement = document.getElementById(`save-trip-menu-${placeId}`);
+      const clickedButton = buttonRef.current.contains(e.target);
+      const clickedMenu = menuElement?.contains(e.target);
+
+      if (!clickedButton && !clickedMenu) {
+        closeDropdown();
+      }
+    };
+
+    window.addEventListener("resize", handleResize);
+    window.addEventListener("scroll", handleScroll, true);
+    document.addEventListener("keydown", handleKeyDown);
+    document.addEventListener("mousedown", handleClickOutside);
+
+    return () => {
+      window.removeEventListener("resize", handleResize);
+      window.removeEventListener("scroll", handleScroll, true);
+      document.removeEventListener("keydown", handleKeyDown);
+      document.removeEventListener("mousedown", handleClickOutside);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, view, selectedTrip]);
+
+  const handleSaveToTrip = async (tripId, dayId = null) => {
     if (!token || isGuest) {
-      setMessage("Please login to save this place.");
+      setMessage("Please login first to save places into a trip.");
       return;
     }
 
@@ -108,10 +185,15 @@ function SaveToTripDropdown({ placeId, buttonLabel = "Save" }) {
         }
       );
 
-      setMessage("Saved to trip.");
+      setMessage("Place saved to trip successfully.");
+
+      if (typeof onSaved === "function") {
+        onSaved();
+      }
+
       setTimeout(() => {
         closeDropdown();
-      }, 800);
+      }, 700);
     } catch (error) {
       setMessage(error.response?.data?.message || "Failed to save place.");
     } finally {
@@ -119,11 +201,11 @@ function SaveToTripDropdown({ placeId, buttonLabel = "Save" }) {
     }
   };
 
-  const createTripAndSave = async (e) => {
+  const handleCreateTripAndSave = async (e) => {
     e.preventDefault();
 
     if (!newTripTitle.trim()) {
-      setMessage("Trip name is required.");
+      setMessage("Trip title is required.");
       return;
     }
 
@@ -144,7 +226,6 @@ function SaveToTripDropdown({ placeId, buttonLabel = "Save" }) {
         "/trips",
         {
           title: newTripTitle.trim(),
-          destination: "Malaysia",
           startDate: newTripStartDate || null,
           endDate: newTripEndDate || null,
         },
@@ -158,15 +239,18 @@ function SaveToTripDropdown({ placeId, buttonLabel = "Save" }) {
       const createdTrip = createRes.data?.trip;
 
       if (!createdTrip?._id) {
-        setMessage("Trip created, but could not save place.");
+        setMessage("Trip created, but failed to save place.");
+        setSaving(false);
         return;
       }
+
+      const firstDayId = createdTrip.days?.[0]?._id || null;
 
       await api.post(
         `/trips/${createdTrip._id}/places`,
         {
           placeId,
-          dayId: createdTrip.days?.[0]?._id || null,
+          dayId: firstDayId,
         },
         {
           headers: {
@@ -176,13 +260,14 @@ function SaveToTripDropdown({ placeId, buttonLabel = "Save" }) {
       );
 
       setMessage("New trip created and place saved.");
-      setNewTripTitle("");
-      setNewTripStartDate("");
-      setNewTripEndDate("");
+
+      if (typeof onSaved === "function") {
+        onSaved();
+      }
 
       setTimeout(() => {
         closeDropdown();
-      }, 900);
+      }, 800);
     } catch (error) {
       setMessage(error.response?.data?.message || "Failed to create trip.");
     } finally {
@@ -190,73 +275,67 @@ function SaveToTripDropdown({ placeId, buttonLabel = "Save" }) {
     }
   };
 
-  return (
-    <div className="relative">
-      <button
-        type="button"
-        onClick={(e) => {
-          e.stopPropagation();
-          setOpen((prev) => !prev);
-        }}
-        className="inline-flex items-center justify-center gap-2 rounded-2xl bg-slate-950 px-4 py-3 text-sm font-black text-white shadow-sm hover:bg-slate-800"
-      >
-        <Save size={17} />
-        {buttonLabel}
-        <ChevronDown size={16} />
-      </button>
+  const renderTitle = () => {
+    if (view === "create") return "Create a new plan";
+    if (view === "days") return selectedTrip?.title || "Select a day";
+    return "Save to trip";
+  };
 
-      {open && (
+  const dropdown = open
+    ? createPortal(
         <div
+          id={`save-trip-menu-${placeId}`}
+          className="fixed z-[99999] w-[320px] rounded-[1.75rem] border border-slate-200 bg-white shadow-2xl"
+          style={{
+            top: `${menuStyle.top}px`,
+            left: `${menuStyle.left}px`,
+          }}
           onClick={(e) => e.stopPropagation()}
-          className="absolute right-0 top-full z-[9999] mt-3 w-[320px] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
         >
-          <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
-            <div>
-              <p className="text-sm font-black text-slate-900">Save to trip</p>
-              <p className="text-xs font-semibold text-slate-400">
-                Choose a plan or create a new one
+          <div className="flex items-center justify-between border-b border-slate-100 px-4 py-4">
+            <div className="min-w-0">
+              <p className="truncate text-base font-black text-slate-900">
+                {renderTitle()}
+              </p>
+              <p className="mt-1 text-xs font-medium text-slate-400">
+                Create a new plan or choose an existing one
               </p>
             </div>
 
             <button
               type="button"
               onClick={closeDropdown}
-              className="rounded-full p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+              className="rounded-full p-2 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
             >
-              <X size={17} />
+              <X size={18} />
             </button>
           </div>
 
-          <div className="max-h-[430px] overflow-y-auto p-3">
+          <div className="max-h-[380px] overflow-y-auto p-3">
             {message && (
               <div
-                className={`mb-3 flex gap-2 rounded-xl px-3 py-2 text-xs font-bold ${
+                className={`mb-3 rounded-2xl px-3 py-3 text-sm font-semibold ${
                   message.toLowerCase().includes("saved") ||
                   message.toLowerCase().includes("created")
                     ? "bg-emerald-50 text-emerald-700"
                     : "bg-amber-50 text-amber-700"
                 }`}
               >
-                {message.toLowerCase().includes("saved") ||
-                message.toLowerCase().includes("created") ? (
-                  <CheckCircle2 size={15} />
-                ) : null}
-                <span>{message}</span>
+                {message}
               </div>
             )}
 
-            {!showCreateForm && !selectedTrip && (
+            {view === "list" && (
               <>
                 <button
                   type="button"
                   onClick={() => {
-                    setShowCreateForm(true);
-                    setSelectedTrip(null);
+                    setView("create");
                     setMessage("");
                   }}
-                  className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left text-sm font-black text-slate-800 hover:bg-slate-50"
+                  className="flex w-full items-center gap-3 rounded-2xl px-3 py-3 text-left text-sm font-bold text-slate-800 transition hover:bg-slate-50"
                 >
-                  <Plus size={20} />
+                  <Plus size={18} />
                   Create a new plan
                 </button>
 
@@ -264,33 +343,33 @@ function SaveToTripDropdown({ placeId, buttonLabel = "Save" }) {
 
                 {loadingTrips ? (
                   <div className="flex items-center gap-2 px-3 py-4 text-sm font-semibold text-slate-500">
-                    <Loader2 size={17} className="animate-spin" />
+                    <Loader2 size={16} className="animate-spin" />
                     Loading trips...
                   </div>
                 ) : sortedTrips.length === 0 ? (
-                  <div className="rounded-xl bg-slate-50 px-3 py-4 text-sm font-semibold text-slate-500">
-                    No trips yet. Create a new plan first.
+                  <div className="rounded-2xl bg-slate-50 px-3 py-4 text-sm font-semibold text-slate-500">
+                    No trips yet. Create one first.
                   </div>
                 ) : (
                   sortedTrips.map((trip) => (
                     <button
-                      type="button"
                       key={trip._id}
+                      type="button"
                       onClick={() => {
                         setSelectedTrip(trip);
-                        setShowCreateForm(false);
+                        setView("days");
                         setMessage("");
                       }}
-                      className="w-full rounded-xl px-3 py-3 text-left hover:bg-slate-50"
+                      className="w-full rounded-2xl px-3 py-3 text-left transition hover:bg-slate-50"
                     >
-                      <p className="text-sm font-bold text-slate-800">
+                      <p className="line-clamp-1 text-base font-bold text-slate-800">
                         {trip.title}
                       </p>
-                      <p className="mt-1 text-xs font-semibold text-slate-400">
+                      <p className="mt-1 text-xs font-medium text-slate-400">
                         {trip.startDate
-                          ? `${formatDate(trip.startDate)} - ${formatDate(
-                              trip.endDate
-                            )}`
+                          ? `${formatDate(trip.startDate)}${
+                              trip.endDate ? ` - ${formatDate(trip.endDate)}` : ""
+                            }`
                           : "No date set"}
                       </p>
                     </button>
@@ -299,66 +378,68 @@ function SaveToTripDropdown({ placeId, buttonLabel = "Save" }) {
               </>
             )}
 
-            {selectedTrip && (
-              <div>
+            {view === "days" && selectedTrip && (
+              <>
                 <button
                   type="button"
-                  onClick={() => setSelectedTrip(null)}
-                  className="mb-3 text-xs font-black text-teal-700 hover:text-teal-900"
+                  onClick={() => {
+                    setView("list");
+                    setSelectedTrip(null);
+                    setMessage("");
+                  }}
+                  className="mb-2 inline-flex items-center gap-1 rounded-xl px-2 py-1 text-xs font-black text-teal-700 hover:bg-teal-50"
                 >
-                  ← Back to trips
+                  <ChevronLeft size={14} />
+                  Back
                 </button>
 
-                <div className="rounded-xl bg-slate-50 p-3">
-                  <p className="text-sm font-black text-slate-900">
-                    {selectedTrip.title}
-                  </p>
-                  <p className="mt-1 text-xs font-semibold text-slate-400">
-                    Select where to add this stop.
-                  </p>
-                </div>
-
-                <button
-                  type="button"
-                  disabled={saving}
-                  onClick={() => addPlaceToTrip(selectedTrip._id, null)}
-                  className="mt-3 flex w-full items-center justify-between rounded-xl px-3 py-3 text-left text-sm font-bold text-slate-800 hover:bg-slate-50 disabled:opacity-60"
-                >
-                  Unscheduled
-                  {saving && <Loader2 size={16} className="animate-spin" />}
-                </button>
-
-                {(selectedTrip.days || []).map((day, index) => (
+                <div className="space-y-1">
                   <button
                     type="button"
-                    key={day._id}
                     disabled={saving}
-                    onClick={() => addPlaceToTrip(selectedTrip._id, day._id)}
-                    className="flex w-full items-center justify-between rounded-xl px-3 py-3 text-left text-sm font-bold text-slate-800 hover:bg-slate-50 disabled:opacity-60"
+                    onClick={() => handleSaveToTrip(selectedTrip._id, null)}
+                    className="flex w-full items-center justify-between rounded-2xl px-3 py-3 text-left text-sm font-bold text-slate-800 transition hover:bg-slate-50 disabled:opacity-60"
                   >
-                    <span>
-                      Day {index + 1}
-                      <span className="ml-2 text-xs font-semibold text-slate-400">
-                        {day.date ? formatDate(day.date) : ""}
-                      </span>
-                    </span>
+                    <span>Unscheduled</span>
                     {saving && <Loader2 size={16} className="animate-spin" />}
                   </button>
-                ))}
-              </div>
+
+                  {(selectedTrip.days || []).map((day, index) => (
+                    <button
+                      key={day._id}
+                      type="button"
+                      disabled={saving}
+                      onClick={() => handleSaveToTrip(selectedTrip._id, day._id)}
+                      className="flex w-full items-center justify-between rounded-2xl px-3 py-3 text-left text-sm font-bold text-slate-800 transition hover:bg-slate-50 disabled:opacity-60"
+                    >
+                      <div>
+                        <p>Day {index + 1}</p>
+                        <p className="mt-1 text-xs font-medium text-slate-400">
+                          {day.date ? formatDate(day.date) : "No date set"}
+                        </p>
+                      </div>
+                      {saving && <Loader2 size={16} className="animate-spin" />}
+                    </button>
+                  ))}
+                </div>
+              </>
             )}
 
-            {showCreateForm && (
-              <form onSubmit={createTripAndSave}>
+            {view === "create" && (
+              <>
                 <button
                   type="button"
-                  onClick={() => setShowCreateForm(false)}
-                  className="mb-3 text-xs font-black text-teal-700 hover:text-teal-900"
+                  onClick={() => {
+                    setView("list");
+                    setMessage("");
+                  }}
+                  className="mb-2 inline-flex items-center gap-1 rounded-xl px-2 py-1 text-xs font-black text-teal-700 hover:bg-teal-50"
                 >
-                  ← Back to trips
+                  <ChevronLeft size={14} />
+                  Back
                 </button>
 
-                <div className="space-y-3">
+                <form onSubmit={handleCreateTripAndSave} className="space-y-3">
                   <div>
                     <label className="text-xs font-black uppercase text-slate-400">
                       Trip name
@@ -367,15 +448,15 @@ function SaveToTripDropdown({ placeId, buttonLabel = "Save" }) {
                       type="text"
                       value={newTripTitle}
                       onChange={(e) => setNewTripTitle(e.target.value)}
-                      placeholder="e.g. Trip to Penang"
-                      className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm font-semibold outline-none focus:border-teal-500"
+                      placeholder="e.g. Penang trip"
+                      className="mt-1 w-full rounded-2xl border border-slate-200 px-4 py-3 text-sm font-semibold outline-none focus:border-teal-500"
                     />
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="grid grid-cols-2 gap-3">
                     <div>
                       <label className="text-xs font-black uppercase text-slate-400">
-                        Start
+                        Start date
                       </label>
                       <input
                         type="date"
@@ -383,27 +464,24 @@ function SaveToTripDropdown({ placeId, buttonLabel = "Save" }) {
                         onChange={(e) => {
                           setNewTripStartDate(e.target.value);
 
-                          if (
-                            newTripEndDate &&
-                            e.target.value > newTripEndDate
-                          ) {
+                          if (newTripEndDate && e.target.value > newTripEndDate) {
                             setNewTripEndDate(e.target.value);
                           }
                         }}
-                        className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm font-semibold outline-none focus:border-teal-500"
+                        className="mt-1 w-full rounded-2xl border border-slate-200 px-4 py-3 text-sm font-semibold outline-none focus:border-teal-500"
                       />
                     </div>
 
                     <div>
                       <label className="text-xs font-black uppercase text-slate-400">
-                        End
+                        End date
                       </label>
                       <input
                         type="date"
                         value={newTripEndDate}
                         min={newTripStartDate || undefined}
                         onChange={(e) => setNewTripEndDate(e.target.value)}
-                        className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm font-semibold outline-none focus:border-teal-500"
+                        className="mt-1 w-full rounded-2xl border border-slate-200 px-4 py-3 text-sm font-semibold outline-none focus:border-teal-500"
                       />
                     </div>
                   </div>
@@ -411,7 +489,7 @@ function SaveToTripDropdown({ placeId, buttonLabel = "Save" }) {
                   <button
                     type="submit"
                     disabled={saving}
-                    className="flex w-full items-center justify-center gap-2 rounded-xl bg-teal-700 px-4 py-3 text-sm font-black text-white hover:bg-teal-800 disabled:opacity-60"
+                    className="flex w-full items-center justify-center gap-2 rounded-2xl bg-teal-600 px-4 py-3 text-sm font-black text-white transition hover:bg-teal-700 disabled:opacity-60"
                   >
                     {saving ? (
                       <Loader2 size={17} className="animate-spin" />
@@ -420,13 +498,33 @@ function SaveToTripDropdown({ placeId, buttonLabel = "Save" }) {
                     )}
                     Create and Save
                   </button>
-                </div>
-              </form>
+                </form>
+              </>
             )}
           </div>
-        </div>
-      )}
-    </div>
+        </div>,
+        document.body
+      )
+    : null;
+
+  return (
+    <>
+      <button
+        ref={buttonRef}
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          setOpen((prev) => !prev);
+        }}
+        className="flex h-12 w-12 items-center justify-center rounded-full bg-teal-600 text-white shadow-lg ring-4 ring-teal-50 transition hover:bg-teal-700"
+        title="Save to trip"
+        aria-label="Save to trip"
+      >
+        <Plus size={22} strokeWidth={2.75} />
+      </button>
+
+      {dropdown}
+    </>
   );
 }
 

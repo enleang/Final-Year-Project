@@ -14,11 +14,49 @@ import {
 import api from "../services/api";
 import SaveToTripDropdown from "../components/trips/SaveToTripDropdown";
 
-const getImage = (place) => {
-  return (
-    place.image ||
-    "https://images.unsplash.com/photo-1500530855697-b586d89ba3ee?auto=format&fit=crop&w=1200&q=80"
-  );
+const DEFAULT_PLACE_IMAGE =
+  "https://images.unsplash.com/photo-1500530855697-b586d89ba3ee?auto=format&fit=crop&w=1200&q=80";
+
+const CATEGORY_FALLBACK_IMAGES = {
+  "City Landmark":
+    "https://images.unsplash.com/photo-1512453979798-5ea266f8880c?auto=format&fit=crop&w=1200&q=80",
+  "Theme Park":
+    "https://images.unsplash.com/photo-1563911302283-d2bc129e7570?auto=format&fit=crop&w=1200&q=80",
+  Nature:
+    "https://images.unsplash.com/photo-1441974231531-c6227db76b6e?auto=format&fit=crop&w=1200&q=80",
+  Culture:
+    "https://images.unsplash.com/photo-1519225421980-715cb0215aed?auto=format&fit=crop&w=1200&q=80",
+  "Food Street":
+    "https://images.unsplash.com/photo-1555396273-367ea4eb4db5?auto=format&fit=crop&w=1200&q=80",
+  "Historical Site":
+    "https://images.unsplash.com/photo-1524492412937-b28074a5d7da?auto=format&fit=crop&w=1200&q=80",
+  "Religious Site":
+    "https://images.unsplash.com/photo-1518002054494-3a6f94352e9d?auto=format&fit=crop&w=1200&q=80",
+  "Family Activity":
+    "https://images.unsplash.com/photo-1544551763-46a013bb70d5?auto=format&fit=crop&w=1200&q=80",
+  Beach:
+    "https://images.unsplash.com/photo-1507525428034-b723cf961d3e?auto=format&fit=crop&w=1200&q=80",
+  Island:
+    "https://images.unsplash.com/photo-1507525428034-b723cf961d3e?auto=format&fit=crop&w=1200&q=80",
+  Entertainment:
+    "https://images.unsplash.com/photo-1500534314209-a25ddb2bd429?auto=format&fit=crop&w=1200&q=80",
+};
+
+const getPlaceImage = (place) => {
+  if (place.image && place.image.trim()) {
+    return place.image;
+  }
+
+  return CATEGORY_FALLBACK_IMAGES[place.category] || DEFAULT_PLACE_IMAGE;
+};
+
+const handlePlaceImageError = (e, place) => {
+  const fallback =
+    CATEGORY_FALLBACK_IMAGES[place.category] || DEFAULT_PLACE_IMAGE;
+
+  if (e.currentTarget.src !== fallback) {
+    e.currentTarget.src = fallback;
+  }
 };
 
 function PlaceDetail() {
@@ -87,8 +125,9 @@ function PlaceDetail() {
       <div className="overflow-hidden rounded-[2.5rem] border border-slate-200 bg-white shadow-sm">
         <div className="relative h-[420px] bg-slate-100">
           <img
-            src={getImage(place)}
+            src={getPlaceImage(place)}
             alt={place.name}
+            onError={(e) => handlePlaceImageError(e, place)}
             className="h-full w-full object-cover"
           />
 
@@ -197,12 +236,11 @@ function PlaceDetail() {
             </h2>
 
             <p className="mt-2 text-sm leading-6 text-slate-500">
-              Save this place into an existing trip, or create a new plan and
-              add it immediately.
+              Save this place into an existing trip or create a new plan.
             </p>
 
-            <div className="mt-5">
-              <SaveToTripDropdown placeId={place._id} buttonLabel="Save" />
+            <div className="mt-5 flex justify-start">
+              <SaveToTripDropdown placeId={place._id} />
             </div>
 
             {place.website && (
@@ -241,7 +279,6 @@ function InfoCard({ icon, label, value }) {
 
         <div>
           <p className="text-xs font-black uppercase text-slate-400">{label}</p>
-
           <p className="mt-1 text-sm font-bold text-slate-800">
             {value || "-"}
           </p>
