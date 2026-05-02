@@ -14,7 +14,7 @@ import {
   arrayMove,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { MapPin, Plus, X } from "lucide-react";
+import { MapPin, MessageSquare, Plus, UserRound, X } from "lucide-react";
 
 import api from "../services/api";
 import ItineraryMap from "../components/ItineraryMap";
@@ -30,7 +30,7 @@ const emptyCustomPlace = {
 };
 
 const formatFullDate = (value) => {
-  if (!value) return "Unscheduled";
+  if (!value) return "No date set";
 
   return new Date(value).toLocaleDateString("en-MY", {
     weekday: "long",
@@ -40,17 +40,49 @@ const formatFullDate = (value) => {
   });
 };
 
-const shouldShowDescription = (description) => {
-  return (
-    description &&
-    description !== "User added custom place" &&
-    description !== "Custom place"
-  );
+const formatShortDateTime = (value) => {
+  if (!value) return "";
+
+  return new Date(value).toLocaleString("en-MY", {
+    day: "numeric",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+};
+
+const getDisplayName = (user) => {
+  if (!user) return "Unknown";
+
+  if (typeof user === "string") {
+    return "Unknown";
+  }
+
+  return user.name || user.username || user.email?.split("@")[0] || "Unknown";
+};
+
+const getStopMeta = (trip, placeId, dayId) => {
+  return (trip?.placeMeta || []).find((meta) => {
+    return (
+      String(meta.place?._id || meta.place) === String(placeId) &&
+      String(meta.dayId) === String(dayId)
+    );
+  });
+};
+
+const getStopNote = (trip, placeId, dayId) => {
+  return (trip?.placeNotes || []).find((item) => {
+    return (
+      String(item.place?._id || item.place) === String(placeId) &&
+      String(item.dayId) === String(dayId)
+    );
+  });
 };
 
 function SortableTripPlaceCard({
   place,
   index,
+  dayId,
   dayColor,
   stopMeta,
   stopNote,
@@ -62,6 +94,11 @@ function SortableTripPlaceCard({
 
   const [editingNote, setEditingNote] = useState(false);
   const [note, setNote] = useState(stopNote?.note || "");
+  const [savingNote, setSavingNote] = useState(false);
+
+  useEffect(() => {
+    setNote(stopNote?.note || "");
+  }, [stopNote]);
 
   const style = {
     transform: CSS.Transform.toString(transform),
@@ -69,8 +106,13 @@ function SortableTripPlaceCard({
   };
 
   const handleSaveNote = async () => {
-    await onSaveNote(place._id, dayId, note);
-    setEditingNote(false);
+    try {
+      setSavingNote(true);
+      await onSaveNote(place._id, dayId, note);
+      setEditingNote(false);
+    } finally {
+      setSavingNote(false);
+    }
   };
 
   return (
@@ -85,7 +127,7 @@ function SortableTripPlaceCard({
             type="button"
             {...attributes}
             {...listeners}
-            className="mt-2 cursor-grab text-slate-400 active:cursor-grabbing hover:text-slate-700"
+            className="mt-2 cursor-grab text-slate-400 hover:text-slate-700 active:cursor-grabbing"
             title="Drag to reorder"
           >
             ⋮⋮
@@ -105,63 +147,101 @@ function SortableTripPlaceCard({
               {place.locationName || "No address provided"}
             </p>
 
-            {editingNote ? (
-              <div className="mt-3">
-                <textarea
-                  value={note}
-                  onChange={(e) => setNote(e.target.value)}
-                  rows="3"
-                  placeholder="Add your note for this stop..."
-                  className="w-full resize-none rounded-2xl border border-slate-300 bg-white px-4 py-3 text-sm outline-none focus:ring-2 focus:ring-teal-500"
-                />
+            <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[11px] font-bold text-slate-400">
+              {stopMeta?.addedBy && (
+                <span className="inline-flex items-center gap-1">
+                  <UserRound size={12} />
+                  Added by {getDisplayName(stopMeta.addedBy)}
+                </span>
+              )}
 
-                <div className="mt-2 flex gap-2">
+              {stopMeta?.addedAt && (
+                <span>Added {formatShortDateTime(stopMeta.addedAt)}</span>
+              )}
+
+              {stopNote?.updatedBy && (
+                <span className="inline-flex items-center gap-1">
+                  <MessageSquare size={12} />
+                  Note by {getDisplayName(stopNote.updatedBy)}
+                </span>
+              )}
+            </div>
+
+            <div className="mt-3 rounded-2xl border border-slate-200 bg-white p-4">
+              <div className="mb-2 flex items-center justify-between gap-3">
+                <p className="text-xs font-black uppercase tracking-wide text-slate-400">
+                  Stop Note
+                </p>
+
+                {!editingNote && (
                   <button
                     type="button"
-                    onClick={handleSaveNote}
-                    className="rounded-xl bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800"
+                    onClick={() => setEditingNote(true)}
+                    className="text-xs font-black text-teal-700 hover:text-teal-900"
                   >
-                    Save note
+                    {stopNote?.note ? "Edit note" : "Add note"}
                   </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setNote(
-                        shouldShowDescription(place.description)
-                          ? place.description
-                          : ""
-                      );
-                      setEditingNote(false);
-                    }}
-                    className="rounded-xl bg-slate-200 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-300"
-                  >
-                    Cancel
-                  </button>
-                </div>
+                )}
               </div>
-            ) : (
-              <>
-                {shouldShowDescription(place.description) ? (
-                  <p className="mt-2 line-clamp-2 text-sm text-slate-600">
-                    {place.description}
-                  </p>
-                ) : (
-                  <p className="mt-2 text-sm italic text-slate-400">
-                    No note yet.
-                  </p>
-                )}
 
-                {place.isCustom && (
-                  <button
-                  type="button"
-                  onClick={() => setEditingNote(true)}
-                  className="mt-2 text-sm font-semibold text-teal-700 hover:text-teal-900"
-                >
-                  {stopNote?.note ? "Edit note" : "Add note"}
-                </button>
-                )}
-              </>
+              {editingNote ? (
+                <div>
+                  <textarea
+                    value={note}
+                    onChange={(e) => setNote(e.target.value)}
+                    rows="3"
+                    placeholder="Add your note for this stop..."
+                    className="w-full resize-none rounded-2xl border border-slate-300 bg-white px-4 py-3 text-sm outline-none focus:ring-2 focus:ring-teal-500"
+                  />
+
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={handleSaveNote}
+                      disabled={savingNote}
+                      className="rounded-xl bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-60"
+                    >
+                      {savingNote ? "Saving..." : "Save note"}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setNote(stopNote?.note || "");
+                        setEditingNote(false);
+                      }}
+                      className="rounded-xl bg-slate-200 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-300"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              ) : stopNote?.note ? (
+                <p className="whitespace-pre-line text-sm leading-6 text-slate-600">
+                  {stopNote.note}
+                </p>
+              ) : (
+                <p className="text-sm italic text-slate-400">No note yet.</p>
+              )}
+            </div>
+
+            {!place.isCustom && place.description && (
+              <details className="mt-3 rounded-2xl bg-white px-4 py-3 text-sm text-slate-600">
+                <summary className="cursor-pointer font-bold text-teal-700">
+                  View place details
+                </summary>
+
+                <p className="mt-2 leading-6">{place.description}</p>
+
+                <div className="mt-3 grid gap-2 text-xs font-semibold text-slate-500 md:grid-cols-2">
+                  {place.openingHours && <p>Hours: {place.openingHours}</p>}
+                  {place.phone && <p>Phone: {place.phone}</p>}
+                  {place.estimatedCost !== undefined && (
+                    <p>Estimated cost: RM {place.estimatedCost}</p>
+                  )}
+                  {place.category && <p>Category: {place.category}</p>}
+                </div>
+              </details>
             )}
           </div>
         </div>
@@ -177,7 +257,6 @@ function SortableTripPlaceCard({
     </div>
   );
 }
-
 
 function TripDetail() {
   const { tripId } = useParams();
@@ -206,7 +285,6 @@ function TripDetail() {
   const tripDays = trip?.days || [];
 
   const currentUserId = String(currentUser?._id || currentUser?.id || "");
-
   const ownerId = String(
     trip?.owner?._id || trip?.owner?.id || trip?.owner || ""
   );
@@ -241,14 +319,10 @@ function TripDetail() {
     fetchTrip();
   }, [fetchTrip]);
 
-  useEffect(() => {
-  setNote(stopNote?.note || "");
-}, [stopNote]);
-
   const allPlaces = useMemo(() => {
     if (!trip) return [];
 
-    const dayPlaces = (trip.days || []).flatMap((day, dayIndex) =>
+    return (trip.days || []).flatMap((day, dayIndex) =>
       (day.places || []).map((place, placeIndex) => ({
         ...place,
         dayColor: day.color,
@@ -256,8 +330,6 @@ function TripDetail() {
         dayLabel: `Day ${dayIndex + 1}`,
       }))
     );
-
-    return [...dayPlaces];
   }, [trip]);
 
   const routeGroups = useMemo(() => {
@@ -365,10 +437,15 @@ function TripDetail() {
     }));
   };
 
-  const handleAddCustomPlace = async (e, dayId = null) => {
+  const handleAddCustomPlace = async (e, dayId) => {
     e.preventDefault();
 
-    const sectionId = dayId || "unscheduled";
+    if (!dayId) {
+      setMessage("Please add the place to a trip day.");
+      return;
+    }
+
+    const sectionId = dayId;
     const form = customForms[sectionId] || emptyCustomPlace;
     const selectedAddress = selectedAddresses[sectionId];
 
@@ -458,7 +535,7 @@ function TripDetail() {
     }
   };
 
-  const handleRemovePlace = async (placeId, dayId = null) => {
+  const handleRemovePlace = async (placeId, dayId) => {
     try {
       const res = await api.delete(`/trips/${tripId}/remove-place`, {
         headers: {
@@ -633,35 +710,6 @@ function TripDetail() {
         </button>
       );
     }
-
-    const getDisplayName = (user) => {
-  if (!user) return "Unknown";
-
-  return (
-    user.name ||
-    user.username ||
-    user.email?.split("@")[0] ||
-    "Unknown"
-  );
-};
-
-const getStopMeta = (trip, placeId, dayId) => {
-  return (trip?.placeMeta || []).find((meta) => {
-    return (
-      String(meta.place?._id || meta.place) === String(placeId) &&
-      String(meta.dayId) === String(dayId)
-    );
-  });
-};
-
-const getStopNote = (trip, placeId, dayId) => {
-  return (trip?.placeNotes || []).find((item) => {
-    return (
-      String(item.place?._id || item.place) === String(placeId) &&
-      String(item.dayId) === String(dayId)
-    );
-  });
-};
 
     return (
       <form
@@ -887,6 +935,17 @@ const getStopNote = (trip, placeId, dayId) => {
           }`}
         >
           <div className="space-y-8">
+            {tripDays.length === 0 && (
+              <section className="rounded-3xl border border-slate-200 bg-white p-8 text-center shadow-sm">
+                <p className="text-lg font-bold text-slate-800">
+                  No trip days yet.
+                </p>
+                <p className="mt-1 text-sm text-slate-500">
+                  Edit your trip dates above to create day-by-day itinerary
+                  sections.
+                </p>
+              </section>
+            )}
 
             {tripDays.map((day, dayIndex) => {
               const dayPlaces = day.places || [];
@@ -960,7 +1019,18 @@ const getStopNote = (trip, placeId, dayId) => {
                                 key={place._id}
                                 place={place}
                                 index={placeIndex}
+                                dayId={day._id}
                                 dayColor={day.color}
+                                stopMeta={getStopMeta(
+                                  trip,
+                                  place._id,
+                                  day._id
+                                )}
+                                stopNote={getStopNote(
+                                  trip,
+                                  place._id,
+                                  day._id
+                                )}
                                 onRemove={(placeId) =>
                                   handleRemovePlace(placeId, day._id)
                                 }
