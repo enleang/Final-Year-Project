@@ -7,7 +7,7 @@ import Register from "./pages/Register";
 import Itinerary from "./pages/Itinerary";
 import PlaceDetail from "./pages/PlaceDetail";
 import StateDetail from "./pages/StateDetail";
-import AdminPlaces from "./pages/AdminPlaces";
+import AdminPlaces from "./pages/admin/AdminPlaces";
 import Trips from "./pages/Trips";
 import TripDetail from "./pages/TripDetail";
 import HotelSearchBooking from "./pages/HotelSearchBooking";
@@ -15,6 +15,10 @@ import HotelSearchBooking from "./pages/HotelSearchBooking";
 import HotelCheckout from "./pages/HotelCheckout";
 import BookingReceipt from "./pages/BookingReceipt";
 import ScrollToTop from "./components/ScrollToTop";
+import AdminLayout from "./pages/admin/AdminLayout";
+import AdminDashboard from "./pages/admin/AdminDashboard";
+import AdminUsers from "./pages/admin/AdminUsers";
+import AdminBookings from "./pages/admin/AdminBookings";
 
 function App() {
   return (
@@ -60,8 +64,12 @@ function App() {
           <Route path="/explore/:state" element={<StateDetail />} />
 
           {/* Admin */}
-          <Route path="/admin/places" element={<AdminPlaces />} />
-
+          <Route path="/admin" element={<AdminLayout />}>
+            <Route index element={<AdminDashboard />} />
+            <Route path="places" element={<AdminPlaces />} />
+            <Route path="users" element={<AdminUsers />} />
+            <Route path="bookings" element={<AdminBookings />} />
+          </Route>
           <Route
             path="/trips/:tripId/bookings/hotels/checkout"
             element={<HotelCheckout />}
