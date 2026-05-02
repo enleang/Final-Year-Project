@@ -68,6 +68,8 @@ const tripSchema = new mongoose.Schema(
       },
     ],
 
+    // The order inside this array is the invite/join order:
+    // owner first from owner field, then collaborator[0], collaborator[1], etc.
     collaborators: [
       {
         type: mongoose.Schema.Types.ObjectId,

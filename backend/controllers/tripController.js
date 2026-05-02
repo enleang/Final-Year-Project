@@ -2,7 +2,6 @@ const axios = require("axios");
 const Trip = require("../models/Trip");
 const Place = require("../models/Place");
 const User = require("../models/User");
-const { nearestNeighborRoute } = require("../utils/routeOptimizer");
 
 const dayColors = [
   "#f97316",
@@ -47,7 +46,7 @@ const buildTripDays = (startDate, endDate) => {
     });
 
     current.setDate(current.getDate() + 1);
-    index++;
+    index += 1;
   }
 
   return days;
@@ -55,18 +54,22 @@ const buildTripDays = (startDate, endDate) => {
 
 const populateTrip = async (tripId) => {
   return Trip.findById(tripId)
-  .populate("owner","name email")
+    .populate("owner", "name email username profileImage avatar")
+    .populate("collaborators", "name email username profileImage avatar")
     .populate("unscheduledPlaces")
     .populate({
       path: "days.places",
       model: "Place",
-    })
-    .populate("collaborators", "name email");
+    });
 };
 
 const getIdString = (value) => {
   if (!value) return "";
-  if (value._id) return value._id.toString();
+
+  if (value._id) {
+    return value._id.toString();
+  }
+
   return value.toString();
 };
 
@@ -74,14 +77,13 @@ const userCanAccessTrip = (trip, userId) => {
   if (!trip) return false;
 
   const currentUserId = userId.toString();
-
-  const ownerId = getIdString(trip.owner || trip.user);
+  const ownerId = getIdString(trip.owner);
 
   const isOwner = ownerId === currentUserId;
 
-  const isCollaborator = (trip.collaborators || []).some(
-    (collaborator) => getIdString(collaborator) === currentUserId
-  );
+  const isCollaborator = (trip.collaborators || []).some((collaborator) => {
+    return getIdString(collaborator) === currentUserId;
+  });
 
   return isOwner || isCollaborator;
 };
@@ -89,7 +91,7 @@ const userCanAccessTrip = (trip, userId) => {
 const userIsTripOwner = (trip, userId) => {
   if (!trip) return false;
 
-  const ownerId = getIdString(trip.owner || trip.user);
+  const ownerId = getIdString(trip.owner);
 
   return ownerId === userId.toString();
 };
@@ -100,15 +102,17 @@ const getMyTrips = async (req, res) => {
       $or: [{ owner: req.user._id }, { collaborators: req.user._id }],
     })
       .sort({ createdAt: -1 })
+      .populate("owner", "name email username profileImage avatar")
+      .populate("collaborators", "name email username profileImage avatar")
       .populate("unscheduledPlaces")
       .populate({
         path: "days.places",
         model: "Place",
       });
 
-    res.status(200).json(trips);
+    return res.status(200).json(trips);
   } catch (error) {
-    res.status(500).json({
+    return res.status(500).json({
       message: "Failed to load trips",
       error: error.message,
     });
@@ -117,43 +121,25 @@ const getMyTrips = async (req, res) => {
 
 const getTripById = async (req, res) => {
   try {
-    const trip = await Trip.findById(req.params.id)
-      .populate("owner", "name email profileImage avatar")
-      .populate("members.user", "name email profileImage avatar")
-      .populate("collaborators", "name email profileImage avatar");
+    const tripId = req.params.tripId || req.params.id;
+    const trip = await populateTrip(tripId);
 
     if (!trip) {
-      return res.status(404).json({ message: "Trip not found" });
+      return res.status(404).json({
+        message: "Trip not found",
+      });
     }
 
-    const userId = String(req.user._id);
-
-    const ownerId = trip.owner?._id ? String(trip.owner._id) : String(trip.owner);
-
-    const memberIds = Array.isArray(trip.members)
-      ? trip.members.map((member) =>
-          member?.user?._id ? String(member.user._id) : String(member.user)
-        )
-      : [];
-
-    const collaboratorIds = Array.isArray(trip.collaborators)
-      ? trip.collaborators.map((user) =>
-          user?._id ? String(user._id) : String(user)
-        )
-      : [];
-
-    const isAllowed =
-      ownerId === userId ||
-      memberIds.includes(userId) ||
-      collaboratorIds.includes(userId);
-
-    if (!isAllowed) {
-      return res.status(403).json({ message: "Not authorized to view this trip" });
+    if (!userCanAccessTrip(trip, req.user._id)) {
+      return res.status(403).json({
+        message: "Not authorized to view this trip",
+      });
     }
 
-    return res.json(trip);
+    return res.status(200).json(trip);
   } catch (error) {
     console.error("Get trip by id error:", error);
+
     return res.status(500).json({
       message: "Failed to load trip",
       error: error.message,
@@ -165,7 +151,7 @@ const createTrip = async (req, res) => {
   try {
     const { title, destination, startDate, endDate } = req.body;
 
-    if (!title) {
+    if (!title || !title.trim()) {
       return res.status(400).json({
         message: "Trip name is required",
       });
@@ -197,7 +183,7 @@ const createTrip = async (req, res) => {
 
     const trip = await Trip.create({
       owner: req.user._id,
-      title,
+      title: title.trim(),
       destination: destination || "Malaysia",
       startDate: finalStartDate,
       endDate: finalEndDate,
@@ -208,12 +194,12 @@ const createTrip = async (req, res) => {
 
     const populatedTrip = await populateTrip(trip._id);
 
-    res.status(201).json({
+    return res.status(201).json({
       message: "Trip created successfully",
       trip: populatedTrip,
     });
   } catch (error) {
-    res.status(500).json({
+    return res.status(500).json({
       message: "Failed to create trip",
       error: error.message,
     });
@@ -225,7 +211,8 @@ const updateTrip = async (req, res) => {
     const { title, destination, startDate, endDate, keepItinerary = true } =
       req.body;
 
-    const trip = await Trip.findById(req.params.tripId);
+    const tripId = req.params.tripId || req.params.id;
+    const trip = await Trip.findById(tripId);
 
     if (!userCanAccessTrip(trip, req.user._id)) {
       return res.status(404).json({
@@ -241,8 +228,7 @@ const updateTrip = async (req, res) => {
       trip.destination = destination || "Malaysia";
     }
 
-    const isChangingDates =
-      startDate !== undefined || endDate !== undefined;
+    const isChangingDates = startDate !== undefined || endDate !== undefined;
 
     if (isChangingDates) {
       let finalStartDate = startDate || null;
@@ -279,8 +265,6 @@ const updateTrip = async (req, res) => {
             }
           });
 
-          // If old trip had more days than the new date range,
-          // put the extra places into the last new day so they are not lost.
           if (oldDays.length > newDays.length && newDays.length > 0) {
             const extraPlaces = oldDays
               .slice(newDays.length)
@@ -292,10 +276,8 @@ const updateTrip = async (req, res) => {
             ];
           }
 
-          // Keep unscheduled places as unscheduled.
           trip.unscheduledPlaces = oldUnscheduledPlaces;
         } else {
-          // User wants a fresh plan.
           newDays.forEach((day) => {
             day.places = [];
           });
@@ -305,7 +287,6 @@ const updateTrip = async (req, res) => {
 
         trip.days = newDays;
       } else {
-        // User removed dates.
         if (keepItinerary) {
           const allDayPlaces = oldDays.flatMap((day) => day.places || []);
 
@@ -328,12 +309,12 @@ const updateTrip = async (req, res) => {
 
     const updatedTrip = await populateTrip(trip._id);
 
-    res.status(200).json({
+    return res.status(200).json({
       message: "Trip updated successfully",
       trip: updatedTrip,
     });
   } catch (error) {
-    res.status(500).json({
+    return res.status(500).json({
       message: "Failed to update trip",
       error: error.message,
     });
@@ -342,9 +323,10 @@ const updateTrip = async (req, res) => {
 
 const deleteTrip = async (req, res) => {
   try {
-    const trip = await Trip.findById(req.params.tripId);
+    const tripId = req.params.tripId || req.params.id;
+    const trip = await Trip.findById(tripId);
 
-    if (!trip || trip.owner.toString() !== req.user._id.toString()) {
+    if (!trip || !userIsTripOwner(trip, req.user._id)) {
       return res.status(404).json({
         message: "Trip not found",
       });
@@ -352,11 +334,11 @@ const deleteTrip = async (req, res) => {
 
     await trip.deleteOne();
 
-    res.status(200).json({
+    return res.status(200).json({
       message: "Trip deleted successfully",
     });
   } catch (error) {
-    res.status(500).json({
+    return res.status(500).json({
       message: "Failed to delete trip",
       error: error.message,
     });
@@ -429,12 +411,12 @@ const addExistingPlaceToTrip = async (req, res) => {
 
     const updatedTrip = await populateTrip(trip._id);
 
-    res.status(200).json({
+    return res.status(200).json({
       message: "Place added to trip",
       trip: updatedTrip,
     });
   } catch (error) {
-    res.status(500).json({
+    return res.status(500).json({
       message: "Failed to add place to trip",
       error: error.message,
     });
@@ -470,7 +452,7 @@ const addCustomPlaceToTrip = async (req, res) => {
       finalLng === undefined ||
       finalLng === null;
 
-      console.log("Manual geocoding address:", address);
+    console.log("Manual geocoding address:", address);
 
     if (missingCoordinates) {
       let geoRes;
@@ -567,13 +549,13 @@ const addCustomPlaceToTrip = async (req, res) => {
 
     const updatedTrip = await populateTrip(trip._id);
 
-    res.status(201).json({
+    return res.status(201).json({
       message: "Custom place added to trip",
       trip: updatedTrip,
       place: customPlace,
     });
   } catch (error) {
-    res.status(500).json({
+    return res.status(500).json({
       message: "Failed to add custom place to trip",
       error: error.message,
     });
@@ -613,12 +595,12 @@ const removePlaceFromTrip = async (req, res) => {
 
     const updatedTrip = await populateTrip(trip._id);
 
-    res.status(200).json({
+    return res.status(200).json({
       message: "Place removed from trip",
       trip: updatedTrip,
     });
   } catch (error) {
-    res.status(500).json({
+    return res.status(500).json({
       message: "Failed to remove place from trip",
       error: error.message,
     });
@@ -662,12 +644,12 @@ const reorderTripPlaces = async (req, res) => {
 
     const updatedTrip = await populateTrip(trip._id);
 
-    res.status(200).json({
+    return res.status(200).json({
       message: "Trip order updated",
       trip: updatedTrip,
     });
   } catch (error) {
-    res.status(500).json({
+    return res.status(500).json({
       message: "Failed to reorder trip places",
       error: error.message,
     });
@@ -725,17 +707,20 @@ const inviteCollaborator = async (req, res) => {
       });
     }
 
+    // This push order is the display order:
+    // owner first, then collaborator[0], collaborator[1], collaborator[2]...
     trip.collaborators.push(invitedUser._id);
+
     await trip.save();
 
     const updatedTrip = await populateTrip(trip._id);
 
-    res.status(200).json({
+    return res.status(200).json({
       message: "Tripmate invited successfully",
       trip: updatedTrip,
     });
   } catch (error) {
-    res.status(500).json({
+    return res.status(500).json({
       message: "Failed to invite tripmate",
       error: error.message,
     });
@@ -768,12 +753,12 @@ const removeCollaborator = async (req, res) => {
 
     const updatedTrip = await populateTrip(trip._id);
 
-    res.status(200).json({
+    return res.status(200).json({
       message: "Collaborator removed successfully",
       trip: updatedTrip,
     });
   } catch (error) {
-    res.status(500).json({
+    return res.status(500).json({
       message: "Failed to remove collaborator",
       error: error.message,
     });
@@ -884,12 +869,12 @@ const optimizeTripDayRoute = async (req, res) => {
 
     const updatedTrip = await populateTrip(trip._id);
 
-    res.status(200).json({
+    return res.status(200).json({
       message: "Day route optimized successfully",
       trip: updatedTrip,
     });
   } catch (error) {
-    res.status(500).json({
+    return res.status(500).json({
       message: "Failed to optimize day route",
       error: error.message,
     });
@@ -923,8 +908,6 @@ const updateTripPlaceNote = async (req, res) => {
       });
     }
 
-    // Temporary safe rule:
-    // Only allow editing notes for user-created custom places.
     if (!place.isCustom) {
       return res.status(400).json({
         message: "Only custom place notes can be edited for now.",
@@ -937,12 +920,12 @@ const updateTripPlaceNote = async (req, res) => {
 
     const updatedTrip = await populateTrip(trip._id);
 
-    res.status(200).json({
+    return res.status(200).json({
       message: "Note updated successfully",
       trip: updatedTrip,
     });
   } catch (error) {
-    res.status(500).json({
+    return res.status(500).json({
       message: "Failed to update note",
       error: error.message,
     });

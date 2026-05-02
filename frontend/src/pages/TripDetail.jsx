@@ -714,6 +714,8 @@ function TripDetail() {
         onOpenInvite={() => setShowInviteModal(true)}
       />
 
+      <TripMembersPanel trip={trip} />
+
       <InviteTripmatesModal
         isOpen={showInviteModal}
         onClose={() => setShowInviteModal(false)}
