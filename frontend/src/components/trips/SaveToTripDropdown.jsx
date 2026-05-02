@@ -130,6 +130,7 @@ function SaveToTripDropdown({ placeId, onSaved }) {
 
     const handleResize = () => updatePosition();
     const handleScroll = () => updatePosition();
+
     const handleKeyDown = (e) => {
       if (e.key === "Escape") {
         closeDropdown();
@@ -162,9 +163,14 @@ function SaveToTripDropdown({ placeId, onSaved }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, view, selectedTrip]);
 
-  const handleSaveToTrip = async (tripId, dayId = null) => {
+  const handleSaveToTrip = async (tripId, dayId) => {
     if (!token || isGuest) {
       setMessage("Please login first to save places into a trip.");
+      return;
+    }
+
+    if (!dayId) {
+      setMessage("Please select a day before saving this place.");
       return;
     }
 
@@ -244,7 +250,13 @@ function SaveToTripDropdown({ placeId, onSaved }) {
         return;
       }
 
-      const firstDayId = createdTrip.days?.[0]?._id || null;
+      const firstDayId = createdTrip.days?.[0]?._id;
+
+      if (!firstDayId) {
+        setMessage("Trip created, but it has no day. Please add trip dates.");
+        setSaving(false);
+        return;
+      }
 
       await api.post(
         `/trips/${createdTrip._id}/places`,
@@ -281,6 +293,20 @@ function SaveToTripDropdown({ placeId, onSaved }) {
     return "Save to trip";
   };
 
+  const renderTripDate = (trip) => {
+    if (!trip.startDate && !trip.endDate) return "No date set";
+
+    if (trip.startDate && trip.endDate) {
+      return `${formatDate(trip.startDate)} - ${formatDate(trip.endDate)}`;
+    }
+
+    return formatDate(trip.startDate || trip.endDate);
+  };
+
+  const selectableTrips = sortedTrips.filter((trip) => {
+    return Array.isArray(trip.days) && trip.days.length > 0;
+  });
+
   const dropdown = open
     ? createPortal(
         <div
@@ -298,7 +324,7 @@ function SaveToTripDropdown({ placeId, onSaved }) {
                 {renderTitle()}
               </p>
               <p className="mt-1 text-xs font-medium text-slate-400">
-                Create a new plan or choose an existing one
+                Select a trip day to save this place
               </p>
             </div>
 
@@ -350,8 +376,13 @@ function SaveToTripDropdown({ placeId, onSaved }) {
                   <div className="rounded-2xl bg-slate-50 px-3 py-4 text-sm font-semibold text-slate-500">
                     No trips yet. Create one first.
                   </div>
+                ) : selectableTrips.length === 0 ? (
+                  <div className="rounded-2xl bg-amber-50 px-3 py-4 text-sm font-semibold text-amber-700">
+                    Your existing trips have no dates/days. Create a new plan
+                    with dates or edit your trip dates first.
+                  </div>
                 ) : (
-                  sortedTrips.map((trip) => (
+                  selectableTrips.map((trip) => (
                     <button
                       key={trip._id}
                       type="button"
@@ -365,12 +396,13 @@ function SaveToTripDropdown({ placeId, onSaved }) {
                       <p className="line-clamp-1 text-base font-bold text-slate-800">
                         {trip.title}
                       </p>
+
                       <p className="mt-1 text-xs font-medium text-slate-400">
-                        {trip.startDate
-                          ? `${formatDate(trip.startDate)}${
-                              trip.endDate ? ` - ${formatDate(trip.endDate)}` : ""
-                            }`
-                          : "No date set"}
+                        {renderTripDate(trip)}
+                      </p>
+
+                      <p className="mt-1 text-xs font-semibold text-teal-700">
+                        {trip.days?.length || 0} day(s)
                       </p>
                     </button>
                   ))
@@ -394,16 +426,6 @@ function SaveToTripDropdown({ placeId, onSaved }) {
                 </button>
 
                 <div className="space-y-1">
-                  <button
-                    type="button"
-                    disabled={saving}
-                    onClick={() => handleSaveToTrip(selectedTrip._id, null)}
-                    className="flex w-full items-center justify-between rounded-2xl px-3 py-3 text-left text-sm font-bold text-slate-800 transition hover:bg-slate-50 disabled:opacity-60"
-                  >
-                    <span>Unscheduled</span>
-                    {saving && <Loader2 size={16} className="animate-spin" />}
-                  </button>
-
                   {(selectedTrip.days || []).map((day, index) => (
                     <button
                       key={day._id}
@@ -418,6 +440,7 @@ function SaveToTripDropdown({ placeId, onSaved }) {
                           {day.date ? formatDate(day.date) : "No date set"}
                         </p>
                       </div>
+
                       {saving && <Loader2 size={16} className="animate-spin" />}
                     </button>
                   ))}
@@ -444,6 +467,7 @@ function SaveToTripDropdown({ placeId, onSaved }) {
                     <label className="text-xs font-black uppercase text-slate-400">
                       Trip name
                     </label>
+
                     <input
                       type="text"
                       value={newTripTitle}
@@ -458,13 +482,17 @@ function SaveToTripDropdown({ placeId, onSaved }) {
                       <label className="text-xs font-black uppercase text-slate-400">
                         Start date
                       </label>
+
                       <input
                         type="date"
                         value={newTripStartDate}
                         onChange={(e) => {
                           setNewTripStartDate(e.target.value);
 
-                          if (newTripEndDate && e.target.value > newTripEndDate) {
+                          if (
+                            newTripEndDate &&
+                            e.target.value > newTripEndDate
+                          ) {
                             setNewTripEndDate(e.target.value);
                           }
                         }}
@@ -476,6 +504,7 @@ function SaveToTripDropdown({ placeId, onSaved }) {
                       <label className="text-xs font-black uppercase text-slate-400">
                         End date
                       </label>
+
                       <input
                         type="date"
                         value={newTripEndDate}
@@ -485,6 +514,10 @@ function SaveToTripDropdown({ placeId, onSaved }) {
                       />
                     </div>
                   </div>
+
+                  <p className="rounded-2xl bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-500">
+                    The place will be saved to Day 1 after the trip is created.
+                  </p>
 
                   <button
                     type="submit"

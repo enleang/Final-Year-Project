@@ -29,6 +29,71 @@ const tripDaySchema = new mongoose.Schema(
   }
 );
 
+const tripPlaceMetaSchema = new mongoose.Schema(
+  {
+    place: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Place",
+      required: true,
+    },
+
+    dayId: {
+      type: String,
+      required: true,
+    },
+
+    addedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
+
+    addedAt: {
+      type: Date,
+      default: Date.now,
+    },
+  },
+  {
+    _id: true,
+  }
+);
+
+const tripPlaceNoteSchema = new mongoose.Schema(
+  {
+    place: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Place",
+      required: true,
+    },
+
+    dayId: {
+      type: String,
+      required: true,
+    },
+
+    note: {
+      type: String,
+      default: "",
+      trim: true,
+    },
+
+    createdBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
+
+    updatedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
+  },
+  {
+    timestamps: true,
+  }
+);
+
 const tripSchema = new mongoose.Schema(
   {
     owner: {
@@ -76,6 +141,10 @@ const tripSchema = new mongoose.Schema(
         ref: "User",
       },
     ],
+
+    placeMeta: [tripPlaceMetaSchema],
+
+    placeNotes: [tripPlaceNoteSchema],
   },
   {
     timestamps: true,

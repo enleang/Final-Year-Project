@@ -52,6 +52,8 @@ function SortableTripPlaceCard({
   place,
   index,
   dayColor,
+  stopMeta,
+  stopNote,
   onRemove,
   onSaveNote,
 }) {
@@ -59,9 +61,7 @@ function SortableTripPlaceCard({
     useSortable({ id: place._id });
 
   const [editingNote, setEditingNote] = useState(false);
-  const [note, setNote] = useState(
-    shouldShowDescription(place.description) ? place.description : ""
-  );
+  const [note, setNote] = useState(stopNote?.note || "");
 
   const style = {
     transform: CSS.Transform.toString(transform),
@@ -69,7 +69,7 @@ function SortableTripPlaceCard({
   };
 
   const handleSaveNote = async () => {
-    await onSaveNote(place._id, note);
+    await onSaveNote(place._id, dayId, note);
     setEditingNote(false);
   };
 
@@ -154,12 +154,12 @@ function SortableTripPlaceCard({
 
                 {place.isCustom && (
                   <button
-                    type="button"
-                    onClick={() => setEditingNote(true)}
-                    className="mt-2 text-sm font-semibold text-teal-700 hover:text-teal-900"
-                  >
-                    Edit note
-                  </button>
+                  type="button"
+                  onClick={() => setEditingNote(true)}
+                  className="mt-2 text-sm font-semibold text-teal-700 hover:text-teal-900"
+                >
+                  {stopNote?.note ? "Edit note" : "Add note"}
+                </button>
                 )}
               </>
             )}
@@ -177,6 +177,7 @@ function SortableTripPlaceCard({
     </div>
   );
 }
+
 
 function TripDetail() {
   const { tripId } = useParams();
@@ -240,16 +241,12 @@ function TripDetail() {
     fetchTrip();
   }, [fetchTrip]);
 
+  useEffect(() => {
+  setNote(stopNote?.note || "");
+}, [stopNote]);
+
   const allPlaces = useMemo(() => {
     if (!trip) return [];
-
-    const unscheduled =
-      trip.unscheduledPlaces?.map((place, index) => ({
-        ...place,
-        dayColor: "#64748b",
-        stopNumber: index + 1,
-        dayLabel: "Unscheduled",
-      })) || [];
 
     const dayPlaces = (trip.days || []).flatMap((day, dayIndex) =>
       (day.places || []).map((place, placeIndex) => ({
@@ -260,7 +257,7 @@ function TripDetail() {
       }))
     );
 
-    return [...unscheduled, ...dayPlaces];
+    return [...dayPlaces];
   }, [trip]);
 
   const routeGroups = useMemo(() => {
@@ -438,12 +435,13 @@ function TripDetail() {
     }
   };
 
-  const handleSavePlaceNote = async (placeId, note) => {
+  const handleSavePlaceNote = async (placeId, dayId, note) => {
     try {
       const res = await api.put(
         `/trips/${tripId}/place-note`,
         {
           placeId,
+          dayId,
           note,
         },
         {
@@ -454,9 +452,9 @@ function TripDetail() {
       );
 
       setTrip(res.data.trip);
-      setMessage("Note updated.");
+      setMessage("Stop note updated.");
     } catch (error) {
-      setMessage(error.response?.data?.message || "Failed to update note.");
+      setMessage(error.response?.data?.message || "Failed to update stop note.");
     }
   };
 
@@ -635,6 +633,35 @@ function TripDetail() {
         </button>
       );
     }
+
+    const getDisplayName = (user) => {
+  if (!user) return "Unknown";
+
+  return (
+    user.name ||
+    user.username ||
+    user.email?.split("@")[0] ||
+    "Unknown"
+  );
+};
+
+const getStopMeta = (trip, placeId, dayId) => {
+  return (trip?.placeMeta || []).find((meta) => {
+    return (
+      String(meta.place?._id || meta.place) === String(placeId) &&
+      String(meta.dayId) === String(dayId)
+    );
+  });
+};
+
+const getStopNote = (trip, placeId, dayId) => {
+  return (trip?.placeNotes || []).find((item) => {
+    return (
+      String(item.place?._id || item.place) === String(placeId) &&
+      String(item.dayId) === String(dayId)
+    );
+  });
+};
 
     return (
       <form
@@ -860,34 +887,6 @@ function TripDetail() {
           }`}
         >
           <div className="space-y-8">
-            {trip.unscheduledPlaces?.length > 0 && (
-              <section className="overflow-visible rounded-3xl border border-slate-200 bg-white shadow-sm">
-                <div className="flex flex-col justify-between gap-3 rounded-t-3xl bg-slate-600 px-5 py-4 text-white md:flex-row md:items-center">
-                  <div>
-                    <p className="text-sm font-semibold opacity-90">
-                      Unscheduled
-                    </p>
-
-                    <h2 className="text-2xl font-bold">Unscheduled Places</h2>
-                  </div>
-
-                  <span className="rounded-full bg-white/20 px-4 py-2 text-sm font-semibold">
-                    {trip.unscheduledPlaces.length} stop(s)
-                  </span>
-                </div>
-              </section>
-            )}
-
-            {tripDays.length === 0 && (
-              <section className="overflow-visible rounded-3xl border border-slate-200 bg-white p-5 shadow-sm">
-                {renderAddPlaceForm(
-                  "unscheduled",
-                  null,
-                  "#64748b",
-                  "Unscheduled Places"
-                )}
-              </section>
-            )}
 
             {tripDays.map((day, dayIndex) => {
               const dayPlaces = day.places || [];

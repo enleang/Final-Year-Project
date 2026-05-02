@@ -27,22 +27,65 @@ const isValidCoordinate = (lat, lng) => {
   );
 };
 
-const buildTripDays = (startDate, endDate) => {
-  if (!startDate && !endDate) return [];
+const normalizeTripDates = (startDate, endDate) => {
+  let finalStartDate = startDate || null;
+  let finalEndDate = endDate || null;
+
+  if (finalStartDate && !finalEndDate) {
+    finalEndDate = finalStartDate;
+  }
+
+  if (!finalStartDate && finalEndDate) {
+    finalStartDate = finalEndDate;
+  }
+
+  if (finalStartDate && finalEndDate) {
+    const start = new Date(finalStartDate);
+    const end = new Date(finalEndDate);
+
+    if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
+      return {
+        error: "Invalid trip date.",
+      };
+    }
+
+    if (start > end) {
+      return {
+        error: "End date cannot be earlier than start date",
+      };
+    }
+  }
+
+  return {
+    finalStartDate,
+    finalEndDate,
+  };
+};
+
+const buildTripDays = (startDate, endDate, existingDays = []) => {
+  if (!startDate && !endDate) {
+    return [];
+  }
 
   const start = new Date(startDate);
   const end = endDate ? new Date(endDate) : new Date(startDate);
 
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
+    return existingDays || [];
+  }
+
   const days = [];
-  let current = new Date(start);
+  const current = new Date(start);
   let index = 0;
 
   while (current <= end) {
+    const existingDay = existingDays[index];
+
     days.push({
       label: `Day ${index + 1}`,
       date: new Date(current),
-      color: dayColors[index % dayColors.length],
-      places: [],
+      color: existingDay?.color || dayColors[index % dayColors.length],
+      places: existingDay?.places || [],
     });
 
     current.setDate(current.getDate() + 1);
@@ -57,6 +100,9 @@ const populateTrip = async (tripId) => {
     .populate("owner", "name email username profileImage avatar")
     .populate("collaborators", "name email username profileImage avatar")
     .populate("unscheduledPlaces")
+    .populate("placeMeta.addedBy", "name email username profileImage avatar")
+    .populate("placeNotes.createdBy", "name email username profileImage avatar")
+    .populate("placeNotes.updatedBy", "name email username profileImage avatar")
     .populate({
       path: "days.places",
       model: "Place",
@@ -105,6 +151,9 @@ const getMyTrips = async (req, res) => {
       .populate("owner", "name email username profileImage avatar")
       .populate("collaborators", "name email username profileImage avatar")
       .populate("unscheduledPlaces")
+      .populate("placeMeta.addedBy", "name email username profileImage avatar")
+      .populate("placeNotes.createdBy", "name email username profileImage avatar")
+      .populate("placeNotes.updatedBy", "name email username profileImage avatar")
       .populate({
         path: "days.places",
         model: "Place",
@@ -157,28 +206,15 @@ const createTrip = async (req, res) => {
       });
     }
 
-    let finalStartDate = startDate || null;
-    let finalEndDate = endDate || null;
+    const normalizedDates = normalizeTripDates(startDate, endDate);
 
-    if (finalStartDate && !finalEndDate) {
-      finalEndDate = finalStartDate;
+    if (normalizedDates.error) {
+      return res.status(400).json({
+        message: normalizedDates.error,
+      });
     }
 
-    if (!finalStartDate && finalEndDate) {
-      finalStartDate = finalEndDate;
-    }
-
-    if (finalStartDate && finalEndDate) {
-      const start = new Date(finalStartDate);
-      const end = new Date(finalEndDate);
-
-      if (start > end) {
-        return res.status(400).json({
-          message: "End date cannot be earlier than start date",
-        });
-      }
-    }
-
+    const { finalStartDate, finalEndDate } = normalizedDates;
     const days = buildTripDays(finalStartDate, finalEndDate);
 
     const trip = await Trip.create({
@@ -231,40 +267,21 @@ const updateTrip = async (req, res) => {
     const isChangingDates = startDate !== undefined || endDate !== undefined;
 
     if (isChangingDates) {
-      let finalStartDate = startDate || null;
-      let finalEndDate = endDate || null;
+      const normalizedDates = normalizeTripDates(startDate, endDate);
 
-      if (finalStartDate && !finalEndDate) {
-        finalEndDate = finalStartDate;
+      if (normalizedDates.error) {
+        return res.status(400).json({
+          message: normalizedDates.error,
+        });
       }
 
-      if (!finalStartDate && finalEndDate) {
-        finalStartDate = finalEndDate;
-      }
-
+      const { finalStartDate, finalEndDate } = normalizedDates;
       const oldDays = trip.days || [];
-      const oldUnscheduledPlaces = trip.unscheduledPlaces || [];
 
       if (finalStartDate && finalEndDate) {
-        const start = new Date(finalStartDate);
-        const end = new Date(finalEndDate);
-
-        if (start > end) {
-          return res.status(400).json({
-            message: "End date cannot be earlier than start date",
-          });
-        }
-
-        const newDays = buildTripDays(finalStartDate, finalEndDate);
+        const newDays = buildTripDays(finalStartDate, finalEndDate, oldDays);
 
         if (keepItinerary) {
-          newDays.forEach((newDay, index) => {
-            if (oldDays[index]) {
-              newDay.places = oldDays[index].places || [];
-              newDay.color = oldDays[index].color || newDay.color;
-            }
-          });
-
           if (oldDays.length > newDays.length && newDays.length > 0) {
             const extraPlaces = oldDays
               .slice(newDays.length)
@@ -275,34 +292,20 @@ const updateTrip = async (req, res) => {
               ...extraPlaces,
             ];
           }
-
-          trip.unscheduledPlaces = oldUnscheduledPlaces;
         } else {
           newDays.forEach((day) => {
             day.places = [];
           });
-
-          trip.unscheduledPlaces = [];
         }
 
         trip.days = newDays;
       } else {
-        if (keepItinerary) {
-          const allDayPlaces = oldDays.flatMap((day) => day.places || []);
-
-          trip.unscheduledPlaces = [
-            ...oldUnscheduledPlaces,
-            ...allDayPlaces,
-          ];
-        } else {
-          trip.unscheduledPlaces = [];
-        }
-
         trip.days = [];
       }
 
       trip.startDate = finalStartDate;
       trip.endDate = finalEndDate;
+      trip.unscheduledPlaces = [];
     }
 
     await trip.save();
@@ -356,6 +359,12 @@ const addExistingPlaceToTrip = async (req, res) => {
       });
     }
 
+    if (!dayId) {
+      return res.status(400).json({
+        message: "Please select a trip day before saving this place.",
+      });
+    }
+
     const trip = await Trip.findById(tripId);
 
     if (!userCanAccessTrip(trip, req.user._id)) {
@@ -381,38 +390,44 @@ const addExistingPlaceToTrip = async (req, res) => {
       });
     }
 
-    if (dayId) {
-      const day = trip.days.id(dayId);
+    const day = trip.days.id(dayId);
 
-      if (!day) {
-        return res.status(404).json({
-          message: "Trip day not found",
-        });
-      }
-
-      const alreadyExists = day.places.some(
-        (id) => id.toString() === placeId
-      );
-
-      if (!alreadyExists) {
-        day.places.push(placeId);
-      }
-    } else {
-      const alreadyExists = trip.unscheduledPlaces.some(
-        (id) => id.toString() === placeId
-      );
-
-      if (!alreadyExists) {
-        trip.unscheduledPlaces.push(placeId);
-      }
+    if (!day) {
+      return res.status(404).json({
+        message: "Trip day not found",
+      });
     }
+
+    const alreadyExists = day.places.some((id) => id.toString() === placeId);
+
+    if (!alreadyExists) {
+      day.places.push(placeId);
+    }
+
+    const existingMeta = (trip.placeMeta || []).some((meta) => {
+  return (
+    meta.place.toString() === placeId &&
+    meta.dayId === dayId
+  );
+});
+
+if (!existingMeta) {
+  trip.placeMeta.push({
+    place: placeId,
+    dayId,
+    addedBy: req.user._id,
+    addedAt: new Date(),
+  });
+}
+
+    trip.unscheduledPlaces = [];
 
     await trip.save();
 
     const updatedTrip = await populateTrip(trip._id);
 
     return res.status(200).json({
-      message: "Place added to trip",
+      message: "Place added to trip day",
       trip: updatedTrip,
     });
   } catch (error) {
@@ -428,6 +443,12 @@ const addCustomPlaceToTrip = async (req, res) => {
     const { tripId } = req.params;
     const { dayId, name, address, notes, lat, lng, displayName } = req.body;
 
+    if (!dayId) {
+      return res.status(400).json({
+        message: "Please select a trip day before adding a custom place.",
+      });
+    }
+
     if (!name || !address) {
       return res.status(400).json({
         message: "Place name and address are required",
@@ -439,6 +460,14 @@ const addCustomPlaceToTrip = async (req, res) => {
     if (!userCanAccessTrip(trip, req.user._id)) {
       return res.status(404).json({
         message: "Trip not found",
+      });
+    }
+
+    const day = trip.days.id(dayId);
+
+    if (!day) {
+      return res.status(404).json({
+        message: "Trip day not found",
       });
     }
 
@@ -531,26 +560,21 @@ const addCustomPlaceToTrip = async (req, res) => {
       createdBy: req.user._id,
     });
 
-    if (dayId) {
-      const day = trip.days.id(dayId);
-
-      if (!day) {
-        return res.status(404).json({
-          message: "Trip day not found",
-        });
-      }
-
-      day.places.push(customPlace._id);
-    } else {
-      trip.unscheduledPlaces.push(customPlace._id);
-    }
+    day.places.push(customPlace._id);
+    trip.unscheduledPlaces = [];
+    trip.placeMeta.push({
+  place: customPlace._id,
+  dayId,
+  addedBy: req.user._id,
+  addedAt: new Date(),
+});
 
     await trip.save();
 
     const updatedTrip = await populateTrip(trip._id);
 
     return res.status(201).json({
-      message: "Custom place added to trip",
+      message: "Custom place added to trip day",
       trip: updatedTrip,
       place: customPlace,
     });
@@ -575,21 +599,31 @@ const removePlaceFromTrip = async (req, res) => {
       });
     }
 
-    if (dayId) {
-      const day = trip.days.id(dayId);
-
-      if (!day) {
-        return res.status(404).json({
-          message: "Trip day not found",
-        });
-      }
-
-      day.places = day.places.filter((id) => id.toString() !== placeId);
-    } else {
-      trip.unscheduledPlaces = trip.unscheduledPlaces.filter(
-        (id) => id.toString() !== placeId
-      );
+    if (!dayId) {
+      return res.status(400).json({
+        message: "dayId is required to remove a place from a trip day.",
+      });
     }
+
+    const day = trip.days.id(dayId);
+
+    if (!day) {
+      return res.status(404).json({
+        message: "Trip day not found",
+      });
+    }
+
+    day.places = day.places.filter((id) => id.toString() !== placeId);
+
+    trip.placeMeta = (trip.placeMeta || []).filter((meta) => {
+      return !(meta.place.toString() === placeId && meta.dayId === dayId);
+    });
+
+    trip.placeNotes = (trip.placeNotes || []).filter((item) => {
+      return !(item.place.toString() === placeId && item.dayId === dayId);
+    });
+
+    trip.unscheduledPlaces = [];
 
     await trip.save();
 
@@ -612,6 +646,12 @@ const reorderTripPlaces = async (req, res) => {
     const { tripId } = req.params;
     const { dayId, placeIds } = req.body;
 
+    if (!dayId) {
+      return res.status(400).json({
+        message: "dayId is required to reorder trip places.",
+      });
+    }
+
     if (!Array.isArray(placeIds)) {
       return res.status(400).json({
         message: "placeIds must be an array",
@@ -626,19 +666,16 @@ const reorderTripPlaces = async (req, res) => {
       });
     }
 
-    if (dayId) {
-      const day = trip.days.id(dayId);
+    const day = trip.days.id(dayId);
 
-      if (!day) {
-        return res.status(404).json({
-          message: "Trip day not found",
-        });
-      }
-
-      day.places = placeIds;
-    } else {
-      trip.unscheduledPlaces = placeIds;
+    if (!day) {
+      return res.status(404).json({
+        message: "Trip day not found",
+      });
     }
+
+    day.places = placeIds;
+    trip.unscheduledPlaces = [];
 
     await trip.save();
 
@@ -707,8 +744,6 @@ const inviteCollaborator = async (req, res) => {
       });
     }
 
-    // This push order is the display order:
-    // owner first, then collaborator[0], collaborator[1], collaborator[2]...
     trip.collaborators.push(invitedUser._id);
 
     await trip.save();
@@ -884,11 +919,17 @@ const optimizeTripDayRoute = async (req, res) => {
 const updateTripPlaceNote = async (req, res) => {
   try {
     const { tripId } = req.params;
-    const { placeId, note } = req.body;
+    const { placeId, dayId, note } = req.body;
 
     if (!placeId) {
       return res.status(400).json({
         message: "placeId is required",
+      });
+    }
+
+    if (!dayId) {
+      return res.status(400).json({
+        message: "dayId is required",
       });
     }
 
@@ -900,33 +941,52 @@ const updateTripPlaceNote = async (req, res) => {
       });
     }
 
-    const place = await Place.findById(placeId);
+    const day = trip.days.id(dayId);
 
-    if (!place) {
+    if (!day) {
       return res.status(404).json({
-        message: "Place not found",
+        message: "Trip day not found",
       });
     }
 
-    if (!place.isCustom) {
+    const placeExistsInDay = day.places.some((id) => {
+      return id.toString() === placeId;
+    });
+
+    if (!placeExistsInDay) {
       return res.status(400).json({
-        message: "Only custom place notes can be edited for now.",
+        message: "This place is not inside the selected trip day.",
       });
     }
 
-    place.description = note?.trim() || "Custom place";
+    const existingNote = (trip.placeNotes || []).find((item) => {
+      return item.place.toString() === placeId && item.dayId === dayId;
+    });
 
-    await place.save();
+    if (existingNote) {
+      existingNote.note = note?.trim() || "";
+      existingNote.updatedBy = req.user._id;
+    } else {
+      trip.placeNotes.push({
+        place: placeId,
+        dayId,
+        note: note?.trim() || "",
+        createdBy: req.user._id,
+        updatedBy: req.user._id,
+      });
+    }
+
+    await trip.save();
 
     const updatedTrip = await populateTrip(trip._id);
 
     return res.status(200).json({
-      message: "Note updated successfully",
+      message: "Stop note updated successfully",
       trip: updatedTrip,
     });
   } catch (error) {
     return res.status(500).json({
-      message: "Failed to update note",
+      message: "Failed to update stop note",
       error: error.message,
     });
   }
