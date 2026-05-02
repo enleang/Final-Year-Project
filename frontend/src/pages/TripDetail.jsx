@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams } from "react-router-dom";
 import {
   DndContext,
@@ -14,6 +14,7 @@ import {
   arrayMove,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
+import { MapPin, Plus, X } from "lucide-react";
 
 import api from "../services/api";
 import ItineraryMap from "../components/ItineraryMap";
@@ -21,7 +22,6 @@ import TripHeroCard from "../components/TripHeroCard";
 import InviteTripmatesModal from "../components/InviteTripmatesModal";
 import BookingEntryCard from "../components/bookings/BookingEntryCard";
 import TripBookingSummary from "../components/bookings/TripBookingSummary";
-import TripMembersPanel from "../components/trips/TripMembersPanel";
 
 const emptyCustomPlace = {
   name: "",
@@ -82,6 +82,7 @@ function SortableTripPlaceCard({
       <div className="flex items-start justify-between gap-4">
         <div className="flex min-w-0 flex-1 items-start gap-3">
           <button
+            type="button"
             {...attributes}
             {...listeners}
             className="mt-2 cursor-grab text-slate-400 active:cursor-grabbing hover:text-slate-700"
@@ -166,6 +167,7 @@ function SortableTripPlaceCard({
         </div>
 
         <button
+          type="button"
           onClick={() => onRemove(place._id)}
           className="shrink-0 rounded-xl bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700"
         >
@@ -190,6 +192,9 @@ function TripDetail() {
   const [selectedAddresses, setSelectedAddresses] = useState({});
   const [searchingSectionId, setSearchingSectionId] = useState("");
   const [addingSectionId, setAddingSectionId] = useState("");
+  const [openAddPlaceSectionId, setOpenAddPlaceSectionId] = useState("");
+
+  const [routeSummaries, setRouteSummaries] = useState({});
 
   const token = localStorage.getItem("token");
   const currentUser = JSON.parse(localStorage.getItem("user") || "null");
@@ -199,10 +204,41 @@ function TripDetail() {
   const sensors = useSensors(useSensor(PointerSensor));
   const tripDays = trip?.days || [];
 
-  const currentUserId = currentUser?._id || currentUser?.id;
+  const currentUserId = String(currentUser?._id || currentUser?.id || "");
 
-  const isOwner =
-    trip?.owner?._id === currentUserId || trip?.owner === currentUserId;
+  const ownerId = String(
+    trip?.owner?._id || trip?.owner?.id || trip?.owner || ""
+  );
+
+  const isOwner = Boolean(currentUserId && ownerId && currentUserId === ownerId);
+
+  const fetchTrip = useCallback(async () => {
+    if (!token) {
+      setMessage("Please login first.");
+      setLoading(false);
+      return;
+    }
+
+    try {
+      setLoading(true);
+
+      const res = await api.get(`/trips/${tripId}`, {
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      });
+
+      setTrip(res.data);
+    } catch (error) {
+      setMessage(error.response?.data?.message || "Failed to load trip.");
+    } finally {
+      setLoading(false);
+    }
+  }, [tripId, token]);
+
+  useEffect(() => {
+    fetchTrip();
+  }, [fetchTrip]);
 
   const allPlaces = useMemo(() => {
     if (!trip) return [];
@@ -244,36 +280,6 @@ function TripDetail() {
         })),
       }));
   }, [trip]);
-
-  const [routeSummaries, setRouteSummaries] = useState({});
-
-  useEffect(() => {
-    const fetchTrip = async () => {
-      if (!token) {
-        setMessage("Please login first.");
-        setLoading(false);
-        return;
-      }
-
-      try {
-        setLoading(true);
-
-        const res = await api.get(`/trips/${tripId}`, {
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-        });
-
-        setTrip(res.data);
-      } catch (error) {
-        setMessage(error.response?.data?.message || "Failed to load trip.");
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    fetchTrip();
-  }, [tripId, token]);
 
   const updateCustomForm = (sectionId, field, value) => {
     setCustomForms((prev) => ({
@@ -423,6 +429,7 @@ function TripDetail() {
       }));
 
       setMessage("Place added.");
+      setOpenAddPlaceSectionId("");
     } catch (error) {
       console.error("Add place error:", error.response?.data || error.message);
       setMessage(error.response?.data?.message || "Failed to add place.");
@@ -565,10 +572,19 @@ function TripDetail() {
         }
       );
 
-      setTrip(res.data.trip);
-      setMessage("Friend invited successfully.");
+      if (res.data?.trip) {
+        setTrip(res.data.trip);
+      } else {
+        await fetchTrip();
+      }
+
+      setMessage(res.data?.message || "Friend invited successfully.");
     } catch (error) {
-      setMessage(error.response?.data?.message || "Failed to invite friend.");
+      const finalMessage =
+        error.response?.data?.message || "Failed to invite friend.";
+
+      setMessage(finalMessage);
+      throw new Error(finalMessage);
     }
   };
 
@@ -583,12 +599,19 @@ function TripDetail() {
         }
       );
 
-      setTrip(res.data.trip);
-      setMessage("Tripmate removed.");
+      if (res.data?.trip) {
+        setTrip(res.data.trip);
+      } else {
+        await fetchTrip();
+      }
+
+      setMessage(res.data?.message || "Tripmate removed.");
     } catch (error) {
-      setMessage(
-        error.response?.data?.message || "Failed to remove tripmate."
-      );
+      const finalMessage =
+        error.response?.data?.message || "Failed to remove tripmate.";
+
+      setMessage(finalMessage);
+      throw new Error(finalMessage);
     }
   };
 
@@ -596,21 +619,48 @@ function TripDetail() {
     const form = customForms[sectionId] || emptyCustomPlace;
     const results = addressResults[sectionId] || [];
     const selectedAddress = selectedAddresses[sectionId];
+    const isOpen = openAddPlaceSectionId === sectionId;
+
+    if (!isOpen) {
+      return (
+        <button
+          type="button"
+          onClick={() => setOpenAddPlaceSectionId(sectionId)}
+          className="flex w-full items-center justify-center gap-3 rounded-3xl border border-dashed border-slate-300 bg-slate-50 px-5 py-5 text-sm font-black text-slate-600 transition hover:border-teal-400 hover:bg-teal-50 hover:text-teal-700"
+        >
+          <span className="flex h-8 w-8 items-center justify-center rounded-full bg-white shadow-sm">
+            <Plus size={18} strokeWidth={3} />
+          </span>
+          Add Place
+        </button>
+      );
+    }
 
     return (
       <form
         onSubmit={(e) => handleAddCustomPlace(e, dayId)}
         className="relative overflow-visible rounded-3xl border border-slate-200 bg-slate-50 p-4"
       >
-        <div className="mb-4">
-          <h3 className="text-lg font-bold text-slate-800">
-            Add Place for {label}
-          </h3>
+        <div className="mb-4 flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
+          <div>
+            <h3 className="text-lg font-bold text-slate-800">
+              Add Place for {label}
+            </h3>
 
-          <p className="text-sm text-slate-500">
-            Search address or manually type an address. Selecting a result is
-            optional.
-          </p>
+            <p className="text-sm text-slate-500">
+              Search address or manually type an address. Selecting a result is
+              optional.
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setOpenAddPlaceSectionId("")}
+            className="flex w-fit items-center gap-2 rounded-2xl bg-white px-4 py-2 text-sm font-bold text-slate-600 shadow-sm hover:bg-slate-100"
+          >
+            <X size={16} />
+            Hide
+          </button>
         </div>
 
         <div className="grid gap-3 md:grid-cols-3">
@@ -631,7 +681,10 @@ function TripDetail() {
               className="w-full rounded-2xl border border-slate-300 bg-white px-4 py-3 pl-10 text-sm outline-none focus:ring-2 focus:ring-teal-500"
             />
 
-            <span className="absolute left-4 top-3.5 text-slate-400">📍</span>
+            <MapPin
+              size={18}
+              className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400"
+            />
 
             {(results.length > 0 || searchingSectionId === sectionId) && (
               <div className="absolute left-0 right-0 top-full z-[9999] mt-2 max-h-96 overflow-y-auto rounded-2xl border border-slate-200 bg-white shadow-2xl">
@@ -649,7 +702,10 @@ function TripDetail() {
                       onClick={() => handleSelectAddress(sectionId, result)}
                       className="flex w-full gap-3 border-b border-slate-100 px-4 py-3 text-left hover:bg-slate-50"
                     >
-                      <span className="mt-1 text-slate-500">📍</span>
+                      <MapPin
+                        size={18}
+                        className="mt-1 shrink-0 text-slate-500"
+                      />
 
                       <div>
                         <p className="font-semibold text-slate-800">
@@ -684,14 +740,24 @@ function TripDetail() {
           </div>
         )}
 
-        <button
-          type="submit"
-          disabled={addingSectionId === sectionId || !form.address?.trim()}
-          className="mt-4 w-full rounded-2xl px-5 py-3 text-sm font-bold text-white disabled:opacity-50"
-          style={{ backgroundColor: color }}
-        >
-          {addingSectionId === sectionId ? "Adding..." : "Add Place"}
-        </button>
+        <div className="mt-4 flex flex-col-reverse gap-3 md:flex-row md:justify-end">
+          <button
+            type="button"
+            onClick={() => setOpenAddPlaceSectionId("")}
+            className="rounded-2xl bg-white px-5 py-3 text-sm font-bold text-slate-600 shadow-sm hover:bg-slate-100"
+          >
+            Cancel
+          </button>
+
+          <button
+            type="submit"
+            disabled={addingSectionId === sectionId || !form.address?.trim()}
+            className="rounded-2xl px-8 py-3 text-sm font-bold text-white disabled:opacity-50"
+            style={{ backgroundColor: color }}
+          >
+            {addingSectionId === sectionId ? "Adding..." : "Add Place"}
+          </button>
+        </div>
       </form>
     );
   };
@@ -713,8 +779,6 @@ function TripDetail() {
         onSaveTrip={handleSaveTripDetails}
         onOpenInvite={() => setShowInviteModal(true)}
       />
-
-      <TripMembersPanel trip={trip} />
 
       <InviteTripmatesModal
         isOpen={showInviteModal}
@@ -746,6 +810,7 @@ function TripDetail() {
             </div>
 
             <button
+              type="button"
               onClick={() => setShowMap(false)}
               className="absolute -right-4 top-1/2 z-[13000] flex h-16 w-8 -translate-y-1/2 items-center justify-center rounded-r-full bg-white text-lg font-bold text-teal-700 shadow-md ring-1 ring-slate-200 hover:bg-teal-50"
               title="Close map"
@@ -780,6 +845,7 @@ function TripDetail() {
 
         {!showMap && (
           <button
+            type="button"
             onClick={() => setShowMap(true)}
             className="fixed left-0 top-1/2 z-[12000] flex h-16 w-8 -translate-y-1/2 items-center justify-center rounded-r-full bg-white text-lg font-bold text-teal-700 shadow-md ring-1 ring-slate-200 hover:bg-teal-50"
             title="Open map"
@@ -823,11 +889,6 @@ function TripDetail() {
               </section>
             )}
 
-              {/* =========================
-                ITINERARY DAYS SECTION
-                This section displays each trip day, places, drag-and-drop reorder,
-                route optimization, and custom place form.
-            ========================== */}
             {tripDays.map((day, dayIndex) => {
               const dayPlaces = day.places || [];
 
@@ -923,18 +984,8 @@ function TripDetail() {
               );
             })}
 
-            {/* =========================
-                SANDBOX BOOKING SECTION
-                This section lets the user simulate hotel booking
-                and theme park ticket booking for this trip.
-                It uses the current tripId from useParams().
-            ========================== */}
             <BookingEntryCard tripId={tripId} />
 
-            {/* =========================
-              SAVED BOOKING SUMMARY
-              Shows hotel/theme park bookings already saved into MongoDB.
-          ========================== */}
             <TripBookingSummary tripId={tripId} />
           </div>
         </div>

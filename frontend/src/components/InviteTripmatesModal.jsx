@@ -1,13 +1,21 @@
-import { useMemo } from "react";
+import { useState } from "react";
+import {
+  AlertCircle,
+  CheckCircle2,
+  Mail,
+  Trash2,
+  UserPlus,
+  Users,
+  X,
+} from "lucide-react";
 
 const getUserId = (user) => {
   if (!user) return "";
-
   return String(user._id || user.id || user);
 };
 
 const getDisplayName = (user) => {
-  if (!user) return "Unknown User";
+  if (!user) return "Trip Mate";
 
   if (typeof user === "string") {
     return "Trip Mate";
@@ -35,7 +43,7 @@ const getAvatarText = (user) => {
   const words = name.split(" ").filter(Boolean);
 
   if (words.length === 1) {
-    return words[0].slice(0, 2).toUpperCase();
+    return words[0].slice(0, 1).toUpperCase();
   }
 
   return `${words[0][0] || ""}${words[1][0] || ""}`.toUpperCase();
@@ -43,178 +51,243 @@ const getAvatarText = (user) => {
 
 const getAvatarUrl = (user) => {
   if (!user || typeof user === "string") return "";
-
   return user.profileImage || user.avatar || user.photoUrl || "";
 };
 
-const getRoleLabel = (index) => {
-  if (index === 0) return "Owner";
+function InviteTripmatesModal({
+  isOpen,
+  onClose,
+  collaborators = [],
+  isOwner,
+  onInvite,
+  onRemove,
+}) {
+  const [email, setEmail] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [localMessage, setLocalMessage] = useState("");
+  const [localError, setLocalError] = useState("");
 
-  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
-  const teammateIndex = index - 1;
+  if (!isOpen) return null;
 
-  if (teammateIndex < alphabet.length) {
-    return `Team Mate ${alphabet[teammateIndex]}`;
-  }
+  const handleSubmit = async (e) => {
+    e.preventDefault();
 
-  return `Team Mate ${teammateIndex + 1}`;
-};
+    setLocalMessage("");
+    setLocalError("");
 
-const normalizeTripMembers = (trip) => {
-  const members = [];
-  const seen = new Set();
+    const finalEmail = email.trim().toLowerCase();
 
-  const pushUser = (user, role) => {
-    if (!user) return;
+    if (!finalEmail) {
+      setLocalError("Please enter your friend's email.");
+      return;
+    }
 
-    const id = getUserId(user);
+    if (!finalEmail.includes("@")) {
+      setLocalError("Please enter a valid email address.");
+      return;
+    }
 
-    if (!id || seen.has(id)) return;
+    if (!isOwner) {
+      setLocalError("Only the trip owner can invite trip mates.");
+      return;
+    }
 
-    seen.add(id);
+    try {
+      setSubmitting(true);
 
-    members.push({
-      id,
-      user,
-      role,
-    });
+      await onInvite(finalEmail);
+
+      setEmail("");
+      setLocalMessage("Trip mate invited successfully.");
+    } catch {
+      setLocalError("Failed to invite trip mate.");
+    } finally {
+      setSubmitting(false);
+    }
   };
 
-  // Owner always first
-  pushUser(trip?.owner, "owner");
+  const handleRemove = async (userId) => {
+    setLocalMessage("");
+    setLocalError("");
 
-  // Collaborators follow array order, meaning invite/join order
-  if (Array.isArray(trip?.collaborators)) {
-    trip.collaborators.forEach((user) => {
-      pushUser(user, "member");
-    });
-  }
+    if (!isOwner) {
+      setLocalError("Only the trip owner can remove trip mates.");
+      return;
+    }
 
-  return members;
-};
+    const confirmRemove = window.confirm("Remove this trip mate?");
 
-function TripMembersPanel({ trip }) {
-  const orderedMembers = useMemo(() => {
-    return normalizeTripMembers(trip);
-  }, [trip]);
+    if (!confirmRemove) return;
+
+    try {
+      await onRemove(userId);
+      setLocalMessage("Trip mate removed.");
+    } catch {
+      setLocalError("Failed to remove trip mate.");
+    }
+  };
 
   return (
-    <section className="mb-6 rounded-[2rem] border border-slate-200 bg-white p-5 shadow-sm">
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-        <div>
-          <p className="text-sm font-black uppercase tracking-wide text-teal-700">
-            Trip Mates
-          </p>
+    <div className="fixed inset-0 z-[20000] flex items-center justify-center bg-slate-950/60 p-4">
+      <div className="w-full max-w-xl rounded-[2rem] bg-white p-6 shadow-2xl">
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <p className="flex items-center gap-2 text-sm font-black uppercase tracking-wide text-teal-700">
+              <Users size={18} />
+              Trip Mates
+            </p>
 
-          <h2 className="mt-1 text-xl font-black text-slate-900">
-            Travel team
-          </h2>
+            <h2 className="mt-1 text-2xl font-black text-slate-900">
+              Invite or manage trip mates
+            </h2>
 
-          <p className="mt-1 text-sm text-slate-500">
-            Owner first, then teammates by invite order.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="flex -space-x-3">
-            {orderedMembers.slice(0, 5).map((member, index) => {
-              const avatarUrl = getAvatarUrl(member.user);
-
-              return (
-                <div
-                  key={member.id}
-                  title={`${getRoleLabel(index)} · ${getDisplayName(
-                    member.user
-                  )}`}
-                  className={`flex h-12 w-12 items-center justify-center overflow-hidden rounded-full border-4 border-white text-sm font-black text-white shadow-sm ${
-                    index === 0 ? "bg-teal-700" : "bg-slate-700"
-                  }`}
-                >
-                  {avatarUrl ? (
-                    <img
-                      src={avatarUrl}
-                      alt={getDisplayName(member.user)}
-                      className="h-full w-full object-cover"
-                    />
-                  ) : (
-                    <span>{getAvatarText(member.user)}</span>
-                  )}
-                </div>
-              );
-            })}
+            <p className="mt-2 text-sm leading-6 text-slate-500">
+              Invite a registered user by email. Trip mates can view and edit
+              this trip together.
+            </p>
           </div>
 
-          <span className="rounded-2xl bg-slate-100 px-4 py-2 text-sm font-black text-slate-700">
-            {orderedMembers.length} member(s)
-          </span>
+          <button
+            type="button"
+            onClick={onClose}
+            className="flex h-10 w-10 items-center justify-center rounded-full bg-slate-100 text-slate-500 hover:bg-slate-200"
+            title="Close"
+          >
+            <X size={22} />
+          </button>
         </div>
-      </div>
 
-      <div className="mt-5 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-        {orderedMembers.length === 0 ? (
-          <div className="rounded-2xl bg-slate-50 px-4 py-4 text-sm font-semibold text-slate-500">
-            No trip members found.
+        {!isOwner && (
+          <div className="mt-5 flex gap-3 rounded-2xl bg-amber-100 px-4 py-3 text-sm font-bold text-amber-800">
+            <AlertCircle size={18} className="mt-0.5 shrink-0" />
+            <p>Only the trip owner can invite or remove trip mates.</p>
           </div>
-        ) : (
-          orderedMembers.map((member, index) => {
-            const avatarUrl = getAvatarUrl(member.user);
-            const isOwner = index === 0;
+        )}
 
-            return (
-              <article
-                key={member.id}
-                className={`rounded-3xl border p-4 ${
-                  isOwner
-                    ? "border-teal-200 bg-teal-50"
-                    : "border-slate-200 bg-slate-50"
-                }`}
-              >
-                <div className="flex items-center gap-3">
+        <form onSubmit={handleSubmit} className="mt-5">
+          <label className="text-xs font-black uppercase text-slate-400">
+            Friend email
+          </label>
+
+          <div className="mt-2 flex flex-col gap-3 sm:flex-row">
+            <div className="relative min-w-0 flex-1">
+              <Mail
+                size={18}
+                className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400"
+              />
+
+              <input
+                type="email"
+                value={email}
+                disabled={!isOwner || submitting}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="friend@example.com"
+                className="w-full rounded-2xl border border-slate-300 px-4 py-3 pl-11 text-sm font-semibold outline-none focus:ring-2 focus:ring-teal-500 disabled:bg-slate-100 disabled:text-slate-400"
+              />
+            </div>
+
+            <button
+              type="submit"
+              disabled={!isOwner || submitting}
+              className="inline-flex items-center justify-center gap-2 rounded-2xl bg-teal-700 px-5 py-3 text-sm font-black text-white hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              <UserPlus size={18} />
+              {submitting ? "Inviting..." : "Invite"}
+            </button>
+          </div>
+        </form>
+
+        {localMessage && (
+          <div className="mt-4 flex gap-3 rounded-2xl bg-emerald-100 px-4 py-3 text-sm font-bold text-emerald-800">
+            <CheckCircle2 size={18} className="mt-0.5 shrink-0" />
+            <p>{localMessage}</p>
+          </div>
+        )}
+
+        {localError && (
+          <div className="mt-4 flex gap-3 rounded-2xl bg-rose-100 px-4 py-3 text-sm font-bold text-rose-700">
+            <AlertCircle size={18} className="mt-0.5 shrink-0" />
+            <p>{localError}</p>
+          </div>
+        )}
+
+        <div className="mt-6">
+          <div className="flex items-center justify-between gap-3">
+            <h3 className="text-lg font-black text-slate-900">
+              Current trip mates
+            </h3>
+
+            <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-black text-slate-600">
+              {collaborators.length} invited
+            </span>
+          </div>
+
+          <div className="mt-4 space-y-3">
+            {collaborators.length === 0 ? (
+              <div className="rounded-2xl bg-slate-50 px-4 py-5 text-center text-sm font-semibold text-slate-500">
+                No trip mates invited yet.
+              </div>
+            ) : (
+              collaborators.map((user, index) => {
+                const userId = getUserId(user);
+                const avatarUrl = getAvatarUrl(user);
+
+                return (
                   <div
-                    className={`flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-full text-sm font-black text-white shadow-sm ${
-                      isOwner ? "bg-teal-700" : "bg-slate-700"
-                    }`}
+                    key={userId || index}
+                    className="flex items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3"
                   >
-                    {avatarUrl ? (
-                      <img
-                        src={avatarUrl}
-                        alt={getDisplayName(member.user)}
-                        className="h-full w-full object-cover"
-                      />
-                    ) : (
-                      <span>{getAvatarText(member.user)}</span>
-                    )}
-                  </div>
+                    <div className="flex min-w-0 items-center gap-3">
+                      <div className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-full bg-slate-700 text-sm font-black text-white">
+                        {avatarUrl ? (
+                          <img
+                            src={avatarUrl}
+                            alt={getDisplayName(user)}
+                            className="h-full w-full object-cover"
+                          />
+                        ) : (
+                          <span>{getAvatarText(user)}</span>
+                        )}
+                      </div>
 
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <p className="truncate text-sm font-black text-slate-900">
-                        {getDisplayName(member.user)}
-                      </p>
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-black text-slate-900">
+                          {getDisplayName(user)}
+                        </p>
 
-                      <span
-                        className={`rounded-full px-2.5 py-1 text-[10px] font-black uppercase ${
-                          isOwner
-                            ? "bg-teal-700 text-white"
-                            : "bg-white text-slate-600"
-                        }`}
-                      >
-                        {getRoleLabel(index)}
-                      </span>
+                        <p className="truncate text-xs font-semibold text-slate-500">
+                          {getEmail(user) || "No email shown"}
+                        </p>
+                      </div>
                     </div>
 
-                    <p className="mt-1 truncate text-xs font-semibold text-slate-500">
-                      {getEmail(member.user) || "No email shown"}
-                    </p>
+                    {isOwner && (
+                      <button
+                        type="button"
+                        onClick={() => handleRemove(userId)}
+                        className="inline-flex items-center gap-2 rounded-xl bg-rose-50 px-3 py-2 text-xs font-black text-rose-600 hover:bg-rose-100"
+                      >
+                        <Trash2 size={15} />
+                        Remove
+                      </button>
+                    )}
                   </div>
-                </div>
-              </article>
-            );
-          })
-        )}
+                );
+              })
+            )}
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={onClose}
+          className="mt-6 w-full rounded-2xl bg-slate-100 px-5 py-3 text-sm font-black text-slate-700 hover:bg-slate-200"
+        >
+          Done
+        </button>
       </div>
-    </section>
+    </div>
   );
 }
 
-export default TripMembersPanel;
+export default InviteTripmatesModal;
