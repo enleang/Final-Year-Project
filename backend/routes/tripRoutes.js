@@ -15,6 +15,7 @@ const {
   inviteCollaborator,
   removeCollaborator,
   updateTripPlaceNote,
+  deleteTripPlaceNote,
 } = require("../controllers/tripController");
 
 const { protect } = require("../middleware/authMiddleware");
@@ -32,6 +33,7 @@ router.delete("/:tripId/remove-place", protect, removePlaceFromTrip);
 router.put("/:tripId/reorder", protect, reorderTripPlaces);
 router.put("/:tripId/optimize-day", protect, optimizeTripDayRoute);
 router.put("/:tripId/place-note", protect, updateTripPlaceNote);
+router.delete("/:tripId/place-note", protect, deleteTripPlaceNote);
 
 router.post("/:tripId/invite", protect, inviteCollaborator);
 router.delete("/:tripId/collaborators/:userId", protect, removeCollaborator);

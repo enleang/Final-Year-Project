@@ -1,3 +1,6 @@
+import testEmailRoutes from "./routes/testEmail.js";
+
+
 const express = require("express");
 const cors = require("cors");
 const dotenv = require("dotenv");
@@ -27,6 +30,7 @@ app.use("/api/trips", tripRoutes);
 app.use("/api/bookings",bookingRoutes);
 app.use("/api/hotelbeds", hotelbedsRoutes);
 app.use("/api/admin", adminRoutes);
+app.use("/api", testEmailRoutes);
 
 const PORT = process.env.PORT || 5000;
 

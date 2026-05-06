@@ -919,7 +919,7 @@ const optimizeTripDayRoute = async (req, res) => {
 const updateTripPlaceNote = async (req, res) => {
   try {
     const { tripId } = req.params;
-    const { placeId, dayId, note } = req.body;
+    const { placeId, dayId, note, noteId } = req.body;
 
     if (!placeId) {
       return res.status(400).json({
@@ -965,6 +965,39 @@ const updateTripPlaceNote = async (req, res) => {
       });
     }
 
+    // Edit existing note
+    if (noteId) {
+      const existingNote = trip.placeNotes.id(noteId);
+
+      if (!existingNote) {
+        return res.status(404).json({
+          message: "Note not found",
+        });
+      }
+
+      if (
+        existingNote.place.toString() !== placeId ||
+        existingNote.dayId !== dayId
+      ) {
+        return res.status(400).json({
+          message: "This note does not belong to the selected stop.",
+        });
+      }
+
+      existingNote.note = note.trim();
+      existingNote.updatedBy = req.user._id;
+
+      await trip.save();
+
+      const updatedTrip = await populateTrip(trip._id);
+
+      return res.status(200).json({
+        message: "Note updated successfully",
+        trip: updatedTrip,
+      });
+    }
+
+    // Add new note
     trip.placeNotes.push({
       place: placeId,
       dayId,
@@ -982,8 +1015,61 @@ const updateTripPlaceNote = async (req, res) => {
       trip: updatedTrip,
     });
   } catch (error) {
+    console.error("Save note error:", error);
+
     return res.status(500).json({
-      message: "Failed to add note",
+      message: "Failed to save note",
+      error: error.message,
+    });
+  }
+};
+
+const deleteTripPlaceNote = async (req, res) => {
+  try {
+    const { tripId } = req.params;
+    const { noteId } = req.body;
+
+    if (!noteId) {
+      return res.status(400).json({
+        message: "noteId is required",
+      });
+    }
+
+    const trip = await Trip.findById(tripId);
+
+    if (!userCanAccessTrip(trip, req.user._id)) {
+      return res.status(404).json({
+        message: "Trip not found",
+      });
+    }
+
+    const noteExists = trip.placeNotes.some((item) => {
+      return item._id.toString() === noteId;
+    });
+
+    if (!noteExists) {
+      return res.status(404).json({
+        message: "Note not found",
+      });
+    }
+
+    trip.placeNotes = trip.placeNotes.filter((item) => {
+      return item._id.toString() !== noteId;
+    });
+
+    await trip.save();
+
+    const updatedTrip = await populateTrip(trip._id);
+
+    return res.status(200).json({
+      message: "Note deleted successfully",
+      trip: updatedTrip,
+    });
+  } catch (error) {
+    console.error("Delete note error:", error);
+
+    return res.status(500).json({
+      message: "Failed to delete note",
       error: error.message,
     });
   }
@@ -1003,4 +1089,5 @@ module.exports = {
   inviteCollaborator,
   removeCollaborator,
   updateTripPlaceNote,
+  deleteTripPlaceNote,
 };

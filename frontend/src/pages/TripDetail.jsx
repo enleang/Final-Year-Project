@@ -14,7 +14,7 @@ import {
   arrayMove,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { MapPin, MessageSquare, Plus, UserRound, X } from "lucide-react";
+import { MapPin, Plus, X } from "lucide-react";
 
 import api from "../services/api";
 import ItineraryMap from "../components/ItineraryMap";
@@ -70,13 +70,15 @@ const getStopMeta = (trip, placeId, dayId) => {
   });
 };
 
-const getStopNote = (trip, placeId, dayId) => {
-  return (trip?.placeNotes || []).find((item) => {
-    return (
-      String(item.place?._id || item.place) === String(placeId) &&
-      String(item.dayId) === String(dayId)
-    );
-  });
+const getStopNotes = (trip, placeId, dayId) => {
+  return (trip?.placeNotes || [])
+    .filter((item) => {
+      return (
+        String(item.place?._id || item.place) === String(placeId) &&
+        String(item.dayId) === String(dayId)
+      );
+    })
+    .sort((a, b) => new Date(a.createdAt || 0) - new Date(b.createdAt || 0));
 };
 
 function SortableTripPlaceCard({
@@ -85,31 +87,47 @@ function SortableTripPlaceCard({
   dayId,
   dayColor,
   stopMeta,
-  stopNote,
+  stopNotes,
   onRemove,
   onSaveNote,
+  onDeleteNote,
 }) {
   const { attributes, listeners, setNodeRef, transform, transition } =
     useSortable({ id: place._id });
 
-  const [editingNote, setEditingNote] = useState(false);
-  const [note, setNote] = useState(stopNote?.note || "");
+  const [showNoteInput, setShowNoteInput] = useState(false);
+  const [newNote, setNewNote] = useState("");
   const [savingNote, setSavingNote] = useState(false);
 
-  useEffect(() => {
-    setNote(stopNote?.note || "");
-  }, [stopNote]);
+  const [editingNoteId, setEditingNoteId] = useState("");
+  const [editingNoteText, setEditingNoteText] = useState("");
 
   const style = {
     transform: CSS.Transform.toString(transform),
     transition,
   };
 
-  const handleSaveNote = async () => {
+  const handleAddNote = async () => {
+    if (!newNote.trim()) return;
+
     try {
       setSavingNote(true);
-      await onSaveNote(place._id, dayId, note);
-      setEditingNote(false);
+      await onSaveNote(place._id, dayId, newNote);
+      setNewNote("");
+      setShowNoteInput(false);
+    } finally {
+      setSavingNote(false);
+    }
+  };
+
+  const handleEditNote = async (noteId) => {
+    if (!editingNoteText.trim()) return;
+
+    try {
+      setSavingNote(true);
+      await onSaveNote(place._id, dayId, editingNoteText, noteId);
+      setEditingNoteId("");
+      setEditingNoteText("");
     } finally {
       setSavingNote(false);
     }
@@ -119,7 +137,7 @@ function SortableTripPlaceCard({
     <div
       ref={setNodeRef}
       style={style}
-      className="rounded-3xl bg-slate-50 p-4"
+      className="rounded-3xl bg-slate-50 px-4 py-4"
     >
       <div className="flex items-start justify-between gap-4">
         <div className="flex min-w-0 flex-1 items-start gap-3">
@@ -141,92 +159,147 @@ function SortableTripPlaceCard({
           </div>
 
           <div className="min-w-0 flex-1">
-            <h3 className="text-lg font-bold text-slate-900">{place.name}</h3>
+            <div className="flex flex-col gap-2 md:flex-row md:items-start md:justify-between">
+              <div>
+                <h3 className="text-lg font-bold text-slate-900">
+                  {place.name}
+                </h3>
 
-            <p className="mt-1 text-sm text-slate-500">
-              {place.locationName || "No address provided"}
-            </p>
+                <p className="mt-1 text-sm text-slate-500">
+                  {place.locationName || "No address provided"}
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setShowNoteInput((prev) => !prev)}
+                className="w-fit rounded-full bg-teal-50 px-3 py-1 text-xs font-black text-teal-700 hover:bg-teal-100"
+              >
+                + Note
+              </button>
+            </div>
 
             <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[11px] font-bold text-slate-400">
               {stopMeta?.addedBy && (
-                <span className="inline-flex items-center gap-1">
-                  <UserRound size={12} />
-                  Added by {getDisplayName(stopMeta.addedBy)}
-                </span>
+                <span>Added by {getDisplayName(stopMeta.addedBy)}</span>
               )}
 
               {stopMeta?.addedAt && (
                 <span>Added {formatShortDateTime(stopMeta.addedAt)}</span>
               )}
-
-              {stopNote?.updatedBy && (
-                <span className="inline-flex items-center gap-1">
-                  <MessageSquare size={12} />
-                  Note by {getDisplayName(stopNote.updatedBy)}
-                </span>
-              )}
             </div>
 
-            <div className="mt-3 rounded-2xl border border-slate-200 bg-white p-4">
-              <div className="mb-2 flex items-center justify-between gap-3">
-                <p className="text-xs font-black uppercase tracking-wide text-slate-400">
-                  Stop Note
-                </p>
+            {showNoteInput && (
+              <div className="mt-3 flex gap-2">
+                <input
+                  type="text"
+                  value={newNote}
+                  onChange={(e) => setNewNote(e.target.value)}
+                  placeholder="Write a short note..."
+                  className="min-w-0 flex-1 rounded-2xl border border-slate-300 bg-white px-4 py-2 text-sm outline-none focus:ring-2 focus:ring-teal-500"
+                />
 
-                {!editingNote && (
-                  <button
-                    type="button"
-                    onClick={() => setEditingNote(true)}
-                    className="text-xs font-black text-teal-700 hover:text-teal-900"
-                  >
-                    {stopNote?.note ? "Edit note" : "Add note"}
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={handleAddNote}
+                  disabled={savingNote || !newNote.trim()}
+                  className="rounded-2xl bg-teal-700 px-4 py-2 text-sm font-black text-white hover:bg-teal-800 disabled:opacity-50"
+                >
+                  {savingNote ? "Saving" : "Add"}
+                </button>
               </div>
+            )}
 
-              {editingNote ? (
-                <div>
-                  <textarea
-                    value={note}
-                    onChange={(e) => setNote(e.target.value)}
-                    rows="3"
-                    placeholder="Add your note for this stop..."
-                    className="w-full resize-none rounded-2xl border border-slate-300 bg-white px-4 py-3 text-sm outline-none focus:ring-2 focus:ring-teal-500"
-                  />
+            {stopNotes?.length > 0 ? (
+              <div className="mt-3 space-y-2">
+                {stopNotes.map((item) => {
+                  const isEditing = editingNoteId === item._id;
 
-                  <div className="mt-2 flex flex-wrap gap-2">
-                    <button
-                      type="button"
-                      onClick={handleSaveNote}
-                      disabled={savingNote}
-                      className="rounded-xl bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-60"
+                  return (
+                    <div
+                      key={item._id}
+                      className="grid gap-2 text-sm md:grid-cols-[1fr_auto]"
                     >
-                      {savingNote ? "Saving..." : "Save note"}
-                    </button>
+                      {isEditing ? (
+                        <div className="flex gap-2">
+                          <input
+                            type="text"
+                            value={editingNoteText}
+                            onChange={(e) =>
+                              setEditingNoteText(e.target.value)
+                            }
+                            className="min-w-0 flex-1 rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-teal-500"
+                          />
 
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setNote(stopNote?.note || "");
-                        setEditingNote(false);
-                      }}
-                      className="rounded-xl bg-slate-200 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-300"
-                    >
-                      Cancel
-                    </button>
-                  </div>
-                </div>
-              ) : stopNote?.note ? (
-                <p className="whitespace-pre-line text-sm leading-6 text-slate-600">
-                  {stopNote.note}
+                          <button
+                            type="button"
+                            onClick={() => handleEditNote(item._id)}
+                            disabled={savingNote || !editingNoteText.trim()}
+                            className="rounded-xl bg-teal-700 px-3 py-2 text-xs font-black text-white hover:bg-teal-800 disabled:opacity-50"
+                          >
+                            Save
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingNoteId("");
+                              setEditingNoteText("");
+                            }}
+                            className="rounded-xl bg-slate-200 px-3 py-2 text-xs font-black text-slate-600 hover:bg-slate-300"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      ) : (
+                        <p className="min-w-0 break-words text-slate-700">
+                          {item.note}
+                        </p>
+                      )}
+
+                      <div className="flex shrink-0 items-center justify-end gap-2 text-xs">
+                        {!isEditing && (
+                          <>
+                            <span className="font-bold text-slate-400">
+                              noted by{" "}
+                              {getDisplayName(item.updatedBy || item.createdBy)}
+                            </span>
+
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingNoteId(item._id);
+                                setEditingNoteText(item.note);
+                              }}
+                              className="font-black text-teal-700 hover:text-teal-900"
+                            >
+                              Edit
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => onDeleteNote(item._id)}
+                              className="font-black text-red-600 hover:text-red-800"
+                            >
+                              Delete
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              !showNoteInput && (
+                <p className="mt-3 text-sm italic text-slate-400">
+                  No note yet.
                 </p>
-              ) : (
-                <p className="text-sm italic text-slate-400">No note yet.</p>
-              )}
-            </div>
+              )
+            )}
 
             {!place.isCustom && place.description && (
-              <details className="mt-3 rounded-2xl bg-white px-4 py-3 text-sm text-slate-600">
+              <details className="mt-3 text-sm text-slate-600">
                 <summary className="cursor-pointer font-bold text-teal-700">
                   View place details
                 </summary>
@@ -512,7 +585,7 @@ function TripDetail() {
     }
   };
 
-  const handleSavePlaceNote = async (placeId, dayId, note) => {
+  const handleSavePlaceNote = async (placeId, dayId, note, noteId = null) => {
     try {
       const res = await api.put(
         `/trips/${tripId}/place-note`,
@@ -520,6 +593,7 @@ function TripDetail() {
           placeId,
           dayId,
           note,
+          noteId,
         },
         {
           headers: {
@@ -529,9 +603,31 @@ function TripDetail() {
       );
 
       setTrip(res.data.trip);
-      setMessage("Stop note updated.");
+      setMessage(noteId ? "Note updated." : "Note added.");
     } catch (error) {
-      setMessage(error.response?.data?.message || "Failed to update stop note.");
+      setMessage(error.response?.data?.message || "Failed to save note.");
+    }
+  };
+
+  const handleDeletePlaceNote = async (noteId) => {
+    const confirmed = window.confirm("Delete this note?");
+
+    if (!confirmed) return;
+
+    try {
+      const res = await api.delete(`/trips/${tripId}/place-note`, {
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+        data: {
+          noteId,
+        },
+      });
+
+      setTrip(res.data.trip);
+      setMessage("Note deleted.");
+    } catch (error) {
+      setMessage(error.response?.data?.message || "Failed to delete note.");
     }
   };
 
@@ -1026,7 +1122,7 @@ function TripDetail() {
                                   place._id,
                                   day._id
                                 )}
-                                stopNote={getStopNote(
+                                stopNotes={getStopNotes(
                                   trip,
                                   place._id,
                                   day._id
@@ -1035,6 +1131,7 @@ function TripDetail() {
                                   handleRemovePlace(placeId, day._id)
                                 }
                                 onSaveNote={handleSavePlaceNote}
+                                onDeleteNote={handleDeletePlaceNote}
                               />
                             ))}
                           </div>
