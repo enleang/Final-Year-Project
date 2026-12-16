@@ -1,5 +1,4 @@
-import testEmailRoutes from "./routes/testEmail.js";
-
+//const testEmailRoutes = require("./routes/testEmail");
 
 const express = require("express");
 const cors = require("cors");
@@ -22,6 +21,16 @@ const app = express();
 app.use(cors());
 app.use(express.json());
 
+console.log("authRoutes:", typeof authRoutes);
+console.log("placesRoutes:", typeof placesRoutes);
+console.log("itineraryRoutes:", typeof itineraryRoutes);
+console.log("geocodeRoutes:", typeof geocodeRoutes);
+console.log("tripRoutes:", typeof tripRoutes);
+console.log("bookingRoutes:", typeof bookingRoutes);
+console.log("hotelbedsRoutes:", typeof hotelbedsRoutes);
+console.log("adminRoutes:", typeof adminRoutes);
+console.log("testEmailRoutes:", typeof testEmailRoutes);
+
 app.use("/api/auth", authRoutes);
 app.use("/api/places", placesRoutes);
 app.use("/api/itinerary", itineraryRoutes);
@@ -30,7 +39,7 @@ app.use("/api/trips", tripRoutes);
 app.use("/api/bookings",bookingRoutes);
 app.use("/api/hotelbeds", hotelbedsRoutes);
 app.use("/api/admin", adminRoutes);
-app.use("/api", testEmailRoutes);
+//app.use("/api", testEmailRoutes);
 
 const PORT = process.env.PORT || 5000;
 
